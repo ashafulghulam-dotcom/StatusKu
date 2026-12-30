@@ -17,6 +17,12 @@ interface StatusKuDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSavedMedia(entity: SavedMediaEntity): Long
 
+    @Query("SELECT * FROM saved_media")
+    suspend fun getAllSavedMediaOnce(): List<SavedMediaEntity>
+
+    @Query("UPDATE saved_media SET isFavorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: Long, favorite: Boolean)
+
     @Query("DELETE FROM saved_media WHERE id = :id")
     suspend fun deleteSavedMediaById(id: Long)
 

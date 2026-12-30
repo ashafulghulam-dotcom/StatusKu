@@ -24,20 +24,32 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.media.MediaStoreHelper
 import com.example.data.model.DownloadTaskState
+import com.example.data.model.MediaSortOption
 import com.example.data.model.MediaType
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MediaBadgeBackdrop
@@ -72,6 +85,7 @@ fun MediaGridCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onQuickSave: (() -> Unit)? = null,
+    isFavorite: Boolean = false,
     modifier: Modifier = Modifier,
     testTag: String = "media_grid_card"
 ) {
@@ -81,32 +95,65 @@ fun MediaGridCard(
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     }
 
+    val cardShape = RoundedCornerShape(18.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(0.82f)
-            .clip(RoundedCornerShape(18.dp))
+            .adaptiveFocusHighlight(shape = cardShape)
+            .clip(cardShape)
             .border(
                 width = if (isSelected) 2.5.dp else 1.dp,
                 color = borderColor,
-                shape = RoundedCornerShape(18.dp)
+                shape = cardShape
             )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
             .testTag(testTag),
-        shape = RoundedCornerShape(18.dp),
+        shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 1.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            AsyncImage(
-                model = mediaUri,
-                contentDescription = if (mediaType == MediaType.VIDEO) "Pratinjau video" else "Pratinjau foto",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (mediaType == MediaType.AUDIO) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Audiotrack,
+                                contentDescription = "File audio",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                AsyncImage(
+                    model = mediaUri,
+                    contentDescription = if (mediaType == MediaType.VIDEO) "Pratinjau video" else "Pratinjau foto",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
             // Bottom subtle gradient scrim for crisp readable meta info
             Box(
@@ -189,6 +236,23 @@ fun MediaGridCard(
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                     }
+                }
+            } else if (isFavorite && !isSelectionMode) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp),
+                    shape = CircleShape,
+                    color = MediaBadgeBackdrop
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = "Favorit",
+                        tint = Color(0xFFFBBF24),
+                        modifier = Modifier
+                            .padding(5.dp)
+                            .size(14.dp)
+                    )
                 }
             }
 
@@ -449,3 +513,115 @@ fun ActiveDownloadCard(
         }
     }
 }
+
+@Composable
+fun CompactSearchBar(
+    query: String,
+    placeholder: String,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String = "media_search_input"
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = {
+            Text(
+                text = placeholder,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Outlined.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        },
+        trailingIcon = {
+            IconButton(
+                onClick = {
+                    if (query.isNotEmpty()) onQueryChange("") else onClose()
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Tutup pencarian",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    )
+}
+
+@Composable
+fun SortDropdownButton(
+    selectedOption: MediaSortOption,
+    onSelect: (MediaSortOption) -> Unit,
+    testTag: String = "sort_dropdown_button"
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { expanded = true },
+            modifier = Modifier.testTag(testTag)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.Sort,
+                contentDescription = "Urutkan (${selectedOption.label})",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            MediaSortOption.entries.forEach { option ->
+                val isSelected = option == selectedOption
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = option.label,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    },
+                    trailingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else null,
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    }
+                )
+            }
+        }
+    }
+}
+

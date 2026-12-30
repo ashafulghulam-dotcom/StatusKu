@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Deep emerald solid TV banner background -->
+    <path
+        android:fillColor="#069569"
+        android:pathData="M0,0h320v180h-320z" />
+
+    <!-- Subtle layered decorative arcs on right side -->
+    <path
+        android:fillColor="#047857"
+        android:pathData="M180,180 C220,115 265,95 320,85 L320,180 Z" />
+    <path
+        android:fillColor="#0D9488"
+        android:fillAlpha="0.45"
+        android:pathData="M210,180 C248,132 285,118 320,112 L320,180 Z" />
+
+    <!-- Crisp white rounded-square emblem matching app icon -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M132,48 h56 a18,18 0 0 1 18,18 v48 a18,18 0 0 1 -18,18 h-56 a18,18 0 0 1 -18,-18 v-48 a18,18 0 0 1 18,-18 z" />
+
+    <!-- Downward arrow inside emblem -->
+    <path
+        android:fillColor="#069569"
+        android:pathData="M155,66 h10 v32 l14,-14 l7,7 l-26,26 l-26,-26 l7,-7 l14,14 z" />
+
+    <!-- Soft mint ring accent at top-right of emblem -->
+    <path
+        android:fillColor="#A7F3D0"
+        android:pathData="M204,38 m-14,0 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0 M204,38 m-8,0 a8,8 0 1,1 16,0 a8,8 0 1,1 -16,0"
+        android:fillType="evenOdd" />
+
+</vector>

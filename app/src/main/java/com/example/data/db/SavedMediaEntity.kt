@@ -17,5 +17,6 @@ data class SavedMediaEntity(
     val mediaType: String,
     val source: String,
     val sizeBytes: Long,
-    val savedAt: Long = System.currentTimeMillis()
+    val savedAt: Long = System.currentTimeMillis(),
+    val isFavorite: Boolean = false
 )

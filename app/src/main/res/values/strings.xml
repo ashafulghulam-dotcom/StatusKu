@@ -2,6 +2,8 @@
     <string name="app_name">StatusKu</string>
     <string name="tab_status">Status WA</string>
     <string name="tab_social">Sosmed</string>
+    <string name="tab_tools">Alat</string>
+    <string name="tab_studio">Studio</string>
     <string name="tab_saved">Tersimpan</string>
     <string name="cd_settings">Pengaturan</string>
     <string name="cd_refresh">Muat ulang status</string>

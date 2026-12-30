@@ -10,9 +10,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.FolderDelete
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.rounded.Shield
@@ -36,9 +40,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.media.MediaStoreHelper
 import com.example.data.model.ThemeMode
 import com.example.data.model.WhatsAppVariant
 import com.example.data.prefs.AppSettings
+import com.example.ui.theme.JetBrainsMono
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,11 +52,14 @@ fun SettingsSheet(
     settings: AppSettings,
     hasWaPermission: Boolean,
     hasWaBusinessPermission: Boolean,
+    cacheSizeBytes: Long,
     onDismiss: () -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
     onReconnectFolder: (WhatsAppVariant) -> Unit,
     onDisconnectFolder: (WhatsAppVariant) -> Unit,
-    onClearHistory: () -> Unit
+    onClearHistory: () -> Unit,
+    onClearCache: () -> Unit,
+    onCleanupMissing: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -62,6 +71,7 @@ fun SettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
         ) {
@@ -138,7 +148,8 @@ fun SettingsSheet(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteSweep,
@@ -156,6 +167,84 @@ fun SettingsSheet(
                     modifier = Modifier.testTag("settings_clear_history_btn")
                 ) {
                     Text("Bersihkan")
+                }
+            }
+
+            // Clear temporary cache
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CleaningServices,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column {
+                        Text(
+                            text = "Cache Sementara",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (cacheSizeBytes > 0L) {
+                                MediaStoreHelper.formatFileSize(cacheSizeBytes)
+                            } else {
+                                "Bersih (0 B)"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onClearCache,
+                    modifier = Modifier.testTag("settings_clear_cache_btn")
+                ) {
+                    Text("Bersihkan")
+                }
+            }
+
+            // Cleanup missing entries
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FolderDelete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column {
+                        Text(
+                            text = "Rapikan Daftar Tersimpan",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Hapus entri file yang sudah dihapus dari Galeri",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onCleanupMissing,
+                    modifier = Modifier.testTag("settings_cleanup_missing_btn")
+                ) {
+                    Text("Periksa")
                 }
             }
 

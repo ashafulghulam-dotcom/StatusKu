@@ -26,9 +26,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,11 +58,16 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.db.SavedMediaEntity
 import com.example.data.media.MediaStoreHelper
+import com.example.data.model.MediaSortOption
 import com.example.data.model.MediaSource
 import com.example.data.model.MediaType
 import com.example.data.model.SavedFilter
+import com.example.ui.components.CompactSearchBar
 import com.example.ui.components.EmptyIllustrationState
 import com.example.ui.components.MediaGridCard
+import com.example.ui.components.SortDropdownButton
+import com.example.ui.components.computeAdaptiveSpec
+import com.example.ui.components.rememberIsTelevision
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.viewmodel.SavedUiState
 
@@ -66,8 +75,12 @@ import com.example.ui.viewmodel.SavedUiState
 fun SavedScreen(
     state: SavedUiState,
     onFilterChange: (SavedFilter) -> Unit,
+    onSortChange: (MediaSortOption) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
     onItemClick: (SavedMediaEntity) -> Unit,
     onItemLongClick: (SavedMediaEntity) -> Unit,
+    onToggleFavorite: (SavedMediaEntity) -> Unit,
+    onSendToTools: (SavedMediaEntity) -> Unit,
     onSelectAll: () -> Unit,
     onClearSelection: () -> Unit,
     onDeleteSelected: (deleteFromGallery: Boolean) -> Unit,
@@ -76,13 +89,12 @@ fun SavedScreen(
     modifier: Modifier = Modifier
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(state.searchQuery.isNotEmpty()) }
 
+    val isTv = rememberIsTelevision()
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val columns = when {
-            maxWidth >= 840.dp -> 4
-            maxWidth >= 600.dp -> 3
-            else -> 2
-        }
+        val adaptive = computeAdaptiveSpec(maxWidth, maxHeight, isTv)
+        val columns = adaptive.gridColumns
 
         Column(modifier = Modifier.fillMaxSize()) {
             AnimatedVisibility(visible = state.isSelectionMode) {
@@ -112,6 +124,33 @@ fun SavedScreen(
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.weight(1f)
                         )
+                        if (state.selectedIds.size == 1) {
+                            val single = state.allItems.firstOrNull { it.id == state.selectedIds.first() }
+                            if (single != null) {
+                                IconButton(
+                                    onClick = { onToggleFavorite(single) },
+                                    modifier = Modifier.testTag("saved_favorite_selected")
+                                ) {
+                                    Icon(
+                                        imageVector = if (single.isFavorite) Icons.Rounded.Star else Icons.Outlined.StarOutline,
+                                        contentDescription = if (single.isFavorite) "Hapus dari favorit" else "Tambah ke favorit",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                                if (single.mediaType != MediaType.AUDIO.name) {
+                                    IconButton(
+                                        onClick = { onSendToTools(single) },
+                                        modifier = Modifier.testTag("saved_send_to_tools")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Tune,
+                                            contentDescription = "Kompres atau ubah format",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         IconButton(
                             onClick = onSelectAll,
                             modifier = Modifier.testTag("saved_select_all")
@@ -137,90 +176,221 @@ fun SavedScreen(
             }
 
             if (state.allItems.isNotEmpty()) {
-                // Compact storage summary pill
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
+                val chips = listOf(
+                    SavedFilter.ALL to "Semua",
+                    SavedFilter.FAVORITE to "Favorit (${state.favoriteCount})",
+                    SavedFilter.STUDIO to "Studio",
+                    SavedFilter.WA_STATUS to "Status WA",
+                    SavedFilter.SOCIAL to "Sosmed",
+                    SavedFilter.COMPRESSED to "Kompres",
+                    SavedFilter.CONVERTED to "Konversi",
+                    SavedFilter.IMPORTED to "Impor",
+                    SavedFilter.PHOTO to "Foto",
+                    SavedFilter.VIDEO to "Video",
+                    SavedFilter.AUDIO to "Audio"
+                )
+                if (adaptive.useCompactHeaderRow) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = adaptive.horizontalPadding, vertical = adaptive.verticalPadding),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FolderCopy,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "${state.allItems.size} file",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = MediaStoreHelper.formatFileSize(state.totalSizeBytes),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            chips.forEach { (filter, label) ->
+                                val selected = state.filter == filter
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onFilterChange(filter) },
+                                    label = { Text(text = label, style = MaterialTheme.typography.labelMedium) },
+                                    leadingIcon = if (selected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.testTag("saved_filter_${filter.name.lowercase()}")
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = {
+                                if (showSearch && state.searchQuery.isNotEmpty()) {
+                                    onSearchQueryChange("")
+                                }
+                                showSearch = !showSearch
+                            },
+                            modifier = Modifier.testTag("saved_search_toggle")
+                        ) {
                             Icon(
-                                imageVector = Icons.Outlined.FolderCopy,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "${state.allItems.size} file tersimpan",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = "Cari media",
+                                tint = if (showSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text(
-                            text = MediaStoreHelper.formatFileSize(state.totalSizeBytes),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
-                            color = MaterialTheme.colorScheme.primary
+                        SortDropdownButton(
+                            selectedOption = state.sortOption,
+                            onSelect = onSortChange,
+                            testTag = "saved_sort_button"
                         )
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = adaptive.horizontalPadding, vertical = adaptive.verticalPadding),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FolderCopy,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "${state.allItems.size} file",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = MediaStoreHelper.formatFileSize(state.totalSizeBytes),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (showSearch && state.searchQuery.isNotEmpty()) {
+                                        onSearchQueryChange("")
+                                    }
+                                    showSearch = !showSearch
+                                },
+                                modifier = Modifier.testTag("saved_search_toggle")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Search,
+                                    contentDescription = "Cari media",
+                                    tint = if (showSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            SortDropdownButton(
+                                selectedOption = state.sortOption,
+                                onSelect = onSortChange,
+                                testTag = "saved_sort_button"
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = adaptive.horizontalPadding, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        chips.forEach { (filter, label) ->
+                            val selected = state.filter == filter
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onFilterChange(filter) },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                },
+                                leadingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.testTag("saved_filter_${filter.name.lowercase()}")
+                            )
+                        }
                     }
                 }
 
-                // Filter chips
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val chips = listOf(
-                        SavedFilter.ALL to "Semua",
-                        SavedFilter.WA_STATUS to "Status WA",
-                        SavedFilter.SOCIAL to "Sosmed",
-                        SavedFilter.PHOTO to "Foto",
-                        SavedFilter.VIDEO to "Video"
+                AnimatedVisibility(visible = showSearch) {
+                    CompactSearchBar(
+                        query = state.searchQuery,
+                        placeholder = "Cari nama file tersimpan…",
+                        onQueryChange = onSearchQueryChange,
+                        onClose = {
+                            onSearchQueryChange("")
+                            showSearch = false
+                        },
+                        modifier = Modifier.padding(horizontal = adaptive.horizontalPadding, vertical = 4.dp),
+                        testTag = "saved_search_input"
                     )
-                    chips.forEach { (filter, label) ->
-                        val selected = state.filter == filter
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onFilterChange(filter) },
-                            label = {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            },
-                            leadingIcon = if (selected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            } else null,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.testTag("saved_filter_${filter.name.lowercase()}")
-                        )
-                    }
                 }
             }
 
@@ -264,13 +434,13 @@ fun SavedScreen(
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(columns),
                         contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 4.dp,
-                            bottom = 24.dp
+                            start = adaptive.horizontalPadding,
+                            end = adaptive.horizontalPadding,
+                            top = 6.dp,
+                            bottom = 28.dp
                         ),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(adaptive.gridSpacing),
+                        verticalArrangement = Arrangement.spacedBy(adaptive.gridSpacing),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("saved_grid")
@@ -283,6 +453,12 @@ fun SavedScreen(
                                 MediaSource.WHATSAPP_STATUS.name -> "WA"
                                 MediaSource.WHATSAPP_BUSINESS_STATUS.name -> "WA Biz"
                                 MediaSource.SOCIAL_DOWNLOAD.name -> "Sosmed"
+                                MediaSource.COMPRESSED.name -> "Kompres"
+                                MediaSource.CONVERTED.name -> "Konversi"
+                                MediaSource.QUOTE_CREATED.name -> "Quote"
+                                MediaSource.WATERMARKED.name -> "Watermark"
+                                MediaSource.AUDIO_EXTRACTED.name -> "Audio"
+                                MediaSource.QR_CREATED.name -> "QR"
                                 else -> "Impor"
                             }
                             val isSelected = entity.id in state.selectedIds
@@ -292,6 +468,7 @@ fun SavedScreen(
                                 sizeBytes = entity.sizeBytes,
                                 badgeText = badge,
                                 isSaved = true,
+                                isFavorite = entity.isFavorite,
                                 isSelected = isSelected,
                                 isSelectionMode = state.isSelectionMode,
                                 onClick = {

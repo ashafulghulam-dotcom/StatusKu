@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -77,6 +79,9 @@ import com.example.data.model.DownloadTaskState
 import com.example.data.model.MediaType
 import com.example.data.model.SocialUiResult
 import com.example.ui.components.ActiveDownloadCard
+import com.example.ui.components.adaptiveFocusHighlight
+import com.example.ui.components.computeAdaptiveSpec
+import com.example.ui.components.rememberIsTelevision
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MediaBadgeBackdrop
 
@@ -99,439 +104,553 @@ fun SocialScreen(
     onClearHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isTv = rememberIsTelevision()
     val clipboard = LocalClipboardManager.current
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val adaptive = computeAdaptiveSpec(maxWidth, maxHeight, isTv)
+
+        if (adaptive.useTwoPaneSocial) {
+            // Canonical Two-Pane Supporting Layout for Tablet Landscape, Laptop & Smart TV
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        horizontal = adaptive.horizontalPadding,
+                        vertical = adaptive.verticalPadding
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(24.dp)
+            ) {
+                // Left primary pane: Hero + URL input + Active download
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item { SocialHeroBanner(isLarge = true) }
+                    item {
+                        SocialUrlInputCard(
+                            urlInput = urlInput,
+                            isAnalyzing = result is SocialUiResult.Analyzing,
+                            isDownloading = downloadTask.isActive,
+                            onUrlChange = onUrlChange,
+                            onPasteClick = {
+                                clipboard.getText()?.text?.let { onUrlChange(it.trim()) }
+                            },
+                            onAnalyzeClick = onAnalyzeClick
+                        )
+                    }
+                    item {
+                        AnimatedVisibility(visible = downloadTask.isActive) {
+                            ActiveDownloadCard(
+                                state = downloadTask,
+                                onCancel = onCancelDownload
+                            )
+                        }
+                    }
+                }
+
+                // Right supporting pane: Result preview/error + Link history
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item {
+                        SocialResultSection(
+                            result = result,
+                            isDownloading = downloadTask.isActive,
+                            onDownloadMedia = onDownloadMedia,
+                            onDownloadAll = onDownloadAll,
+                            onOpenExternal = onOpenExternal,
+                            onImportFromGallery = onImportFromGallery
+                        )
+                    }
+                    if (history.isNotEmpty()) {
+                        item {
+                            HistoryHeaderRow(onClearHistory = onClearHistory)
+                        }
+                        items(items = history, key = { it.id }) { entry ->
+                            HistoryItemRow(
+                                entry = entry,
+                                onClick = { onHistoryClick(entry.url) },
+                                onDelete = { onDeleteHistory(entry.id) }
+                            )
+                        }
+                    } else if (result is SocialUiResult.Idle) {
+                        item { QuickShareTipCard() }
+                    }
+                }
+            }
+        } else {
+            // Single-column fluid layout for Phone & Portrait Tablet
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 640.dp),
+                    contentPadding = PaddingValues(
+                        horizontal = adaptive.horizontalPadding,
+                        vertical = 12.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item { SocialHeroBanner(isLarge = false) }
+                    item {
+                        SocialUrlInputCard(
+                            urlInput = urlInput,
+                            isAnalyzing = result is SocialUiResult.Analyzing,
+                            isDownloading = downloadTask.isActive,
+                            onUrlChange = onUrlChange,
+                            onPasteClick = {
+                                clipboard.getText()?.text?.let { onUrlChange(it.trim()) }
+                            },
+                            onAnalyzeClick = onAnalyzeClick
+                        )
+                    }
+                    item {
+                        AnimatedVisibility(visible = downloadTask.isActive) {
+                            ActiveDownloadCard(
+                                state = downloadTask,
+                                onCancel = onCancelDownload
+                            )
+                        }
+                    }
+                    item {
+                        SocialResultSection(
+                            result = result,
+                            isDownloading = downloadTask.isActive,
+                            onDownloadMedia = onDownloadMedia,
+                            onDownloadAll = onDownloadAll,
+                            onOpenExternal = onOpenExternal,
+                            onImportFromGallery = onImportFromGallery
+                        )
+                    }
+                    if (history.isNotEmpty()) {
+                        item { HistoryHeaderRow(onClearHistory = onClearHistory) }
+                        items(items = history, key = { it.id }) { entry ->
+                            HistoryItemRow(
+                                entry = entry,
+                                onClick = { onHistoryClick(entry.url) },
+                                onDelete = { onDeleteHistory(entry.id) }
+                            )
+                        }
+                    } else {
+                        item { QuickShareTipCard() }
+                    }
+                    item { Spacer(modifier = Modifier.height(24.dp)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SocialHeroBanner(isLarge: Boolean) {
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_social_hero_1798633157810)
     } else null
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        LazyColumn(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 640.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .fillMaxWidth()
+                .height(if (isLarge) 168.dp else 148.dp)
         ) {
-            // Hero Banner Card with generated artwork
-            item {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(148.dp)
-                    ) {
-                        AsyncImage(
-                            model = R.drawable.img_social_hero_1798633157810,
-                            contentDescription = null,
-                            placeholder = previewPainter,
-                            error = previewPainter,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color(0xD9022C22),
-                                            Color(0x99064E3B),
-                                            Color(0x33064E3B)
-                                        )
-                                    )
-                                )
-                        )
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(99.dp),
-                                color = Color.White.copy(alpha = 0.16f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Shield,
-                                        contentDescription = null,
-                                        tint = Color(0xFFA7F3D0),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "Bebas Iklan • Tanpa Login",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = stringResource(R.string.social_hero_title),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = Color.White
+            AsyncImage(
+                model = R.drawable.img_social_hero_1798633157810,
+                contentDescription = null,
+                placeholder = previewPainter,
+                error = previewPainter,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xD9022C22),
+                                Color(0x99064E3B),
+                                Color(0x33064E3B)
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Tempel tautan media sosial atau URL file langsung (.mp4, .jpg, .png) untuk disimpan cepat.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.88f),
-                                maxLines = 2
-                            )
-                        }
-                    }
-                }
-            }
-
-            // URL Input & Action Card
-            item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        OutlinedTextField(
-                            value = urlInput,
-                            onValueChange = onUrlChange,
-                            placeholder = {
-                                Text(
-                                    text = stringResource(R.string.social_url_hint),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Link,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            },
-                            trailingIcon = {
-                                if (urlInput.isNotBlank()) {
-                                    IconButton(
-                                        onClick = { onUrlChange("") },
-                                        modifier = Modifier.testTag("clear_url_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Clear,
-                                            contentDescription = stringResource(R.string.cd_clear_url)
-                                        )
-                                    }
-                                } else {
-                                    IconButton(
-                                        onClick = {
-                                            clipboard.getText()?.text?.let { text ->
-                                                onUrlChange(text.trim())
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("paste_url_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.ContentPaste,
-                                            contentDescription = stringResource(R.string.cd_paste_url),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                fontFamily = JetBrainsMono
-                            ),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Uri,
-                                imeAction = ImeAction.Go
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onGo = { onAnalyzeClick() }
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("social_url_input")
                         )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    clipboard.getText()?.text?.let { text ->
-                                        onUrlChange(text.trim())
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .height(50.dp)
-                                    .testTag("paste_clipboard_chip_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ContentPaste,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Tempel")
-                            }
-
-                            Button(
-                                onClick = onAnalyzeClick,
-                                enabled = result !is SocialUiResult.Analyzing && !downloadTask.isActive,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(50.dp)
-                                    .testTag("analyze_url_button")
-                            ) {
-                                if (result is SocialUiResult.Analyzing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Memeriksa…")
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Download,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(stringResource(R.string.social_analyze_btn))
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Supported tags
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf("MP4 / WebM", "JPG / PNG", "Instagram", "TikTok", "X", "Facebook", "Pinterest")
-                                .forEach { tag ->
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                                    ) {
-                                        Text(
-                                            text = tag,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                        }
-                    }
-                }
-            }
-
-            // Active Download Progress Card
-            item {
-                AnimatedVisibility(visible = downloadTask.isActive) {
-                    ActiveDownloadCard(
-                        state = downloadTask,
-                        onCancel = onCancelDownload
                     )
-                }
-            }
-
-            // Analysis Result Card (Preview or Error)
-            item {
-                when (result) {
-                    is SocialUiResult.Preview -> {
-                        AnalyzedMediaCard(
-                            media = result.media,
-                            alternatives = result.alternatives,
-                            isDownloading = downloadTask.isActive,
-                            onDownload = { selected -> onDownloadMedia(selected) },
-                            onDownloadAll = { all -> onDownloadAll(all) },
-                            onOpenExternal = { onOpenExternal(result.media.originalUrl) }
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(if (isLarge) 24.dp else 20.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = Color.White.copy(alpha = 0.16f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = Color(0xFFA7F3D0),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Bebas Iklan • Tanpa Login",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White
                         )
                     }
-                    is SocialUiResult.Error -> {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("social_error_card")
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ErrorOutline,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                    Text(
-                                        text = result.message,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = result.detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(14.dp))
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (result.openableUrl != null) {
-                                        OutlinedButton(
-                                            onClick = { onOpenExternal(result.openableUrl) },
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.height(48.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Buka Browser", maxLines = 1, softWrap = false)
-                                        }
-                                    }
-                                    OutlinedButton(
-                                        onClick = onImportFromGallery,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.height(48.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.PhotoLibrary,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Impor Galeri", maxLines = 1, softWrap = false)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    else -> Unit
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.social_hero_title),
+                    style = if (isLarge) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Tempel tautan media sosial atau URL file langsung (.mp4, .jpg, .png) untuk disimpan cepat.",
+                    style = if (isLarge) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.88f),
+                    maxLines = 2
+                )
             }
+        }
+    }
+}
 
-            // Recent Link History
-            if (history.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SocialUrlInputCard(
+    urlInput: String,
+    isAnalyzing: Boolean,
+    isDownloading: Boolean,
+    onUrlChange: (String) -> Unit,
+    onPasteClick: () -> Unit,
+    onAnalyzeClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            OutlinedTextField(
+                value = urlInput,
+                onValueChange = onUrlChange,
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.social_url_hint),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Link,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                trailingIcon = {
+                    if (urlInput.isNotBlank()) {
+                        IconButton(
+                            onClick = { onUrlChange("") },
+                            modifier = Modifier.testTag("clear_url_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.History,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.social_history_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                imageVector = Icons.Outlined.Clear,
+                                contentDescription = stringResource(R.string.cd_clear_url)
                             )
                         }
-                        TextButton(
-                            onClick = onClearHistory,
-                            modifier = Modifier.testTag("clear_history_button")
+                    } else {
+                        IconButton(
+                            onClick = onPasteClick,
+                            modifier = Modifier.testTag("paste_url_button")
                         ) {
-                            Text("Bersihkan")
+                            Icon(
+                                imageVector = Icons.Outlined.ContentPaste,
+                                contentDescription = stringResource(R.string.cd_paste_url),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Go
+                ),
+                keyboardActions = KeyboardActions(onGo = { onAnalyzeClick() }),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("social_url_input")
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onPasteClick,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .height(50.dp)
+                        .testTag("paste_clipboard_chip_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentPaste,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Tempel", maxLines = 1, softWrap = false)
                 }
 
-                items(items = history, key = { it.id }) { entry ->
-                    HistoryItemRow(
-                        entry = entry,
-                        onClick = { onHistoryClick(entry.url) },
-                        onDelete = { onDeleteHistory(entry.id) }
-                    )
-                }
-            } else {
-                // Helpful tip card when history is empty
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Link,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Tips Cepat: Pakai Tombol Bagikan",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Bagikan tautan atau file foto/video langsung dari aplikasi lain ke StatusKu untuk langsung menyimpannya.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                Button(
+                    onClick = onAnalyzeClick,
+                    enabled = !isAnalyzing && !isDownloading,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("analyze_url_button")
+                ) {
+                    if (isAnalyzing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Memeriksa…", maxLines = 1)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.social_analyze_btn), maxLines = 1)
                     }
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(24.dp)) }
+            Spacer(modifier = Modifier.height(12.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("MP4 / WebM", "JPG / PNG", "Instagram", "TikTok", "X", "Facebook", "Pinterest", "Threads")
+                    .forEach { tag ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SocialResultSection(
+    result: SocialUiResult,
+    isDownloading: Boolean,
+    onDownloadMedia: (AnalyzedMedia) -> Unit,
+    onDownloadAll: (List<AnalyzedMedia>) -> Unit,
+    onOpenExternal: (String) -> Unit,
+    onImportFromGallery: () -> Unit
+) {
+    when (result) {
+        is SocialUiResult.Preview -> {
+            AnalyzedMediaCard(
+                media = result.media,
+                alternatives = result.alternatives,
+                isDownloading = isDownloading,
+                onDownload = onDownloadMedia,
+                onDownloadAll = onDownloadAll,
+                onOpenExternal = { onOpenExternal(result.media.originalUrl) }
+            )
+        }
+        is SocialUiResult.Error -> {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("social_error_card")
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            text = result.message,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = result.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (result.openableUrl != null) {
+                            OutlinedButton(
+                                onClick = { onOpenExternal(result.openableUrl) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Buka Browser", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onImportFromGallery,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PhotoLibrary,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Impor Galeri", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+        }
+        else -> Unit
+    }
+}
+
+@Composable
+private fun HistoryHeaderRow(onClearHistory: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.History,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = stringResource(R.string.social_history_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        TextButton(
+            onClick = onClearHistory,
+            modifier = Modifier.testTag("clear_history_button")
+        ) {
+            Text("Bersihkan")
+        }
+    }
+}
+
+@Composable
+private fun QuickShareTipCard() {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Link,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Tips Cepat: Pakai Tombol Bagikan",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Bagikan tautan atau file foto/video langsung dari aplikasi lain ke StatusKu untuk langsung menyimpannya.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -701,7 +820,6 @@ private fun AnalyzedMediaCard(
                 }
             }
 
-            // Optional secondary quality buttons (e.g. SD video when HD is primary)
             if (!isCarouselPhotos && alternatives.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 FlowRow(
@@ -740,12 +858,15 @@ private fun HistoryItemRow(
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val rowShape = RoundedCornerShape(14.dp)
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = rowShape,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
+            .adaptiveFocusHighlight(shape = rowShape, scaleOnFocus = 1.015f, borderWidth = 2.dp)
+            .clip(rowShape)
             .clickable(onClick = onClick)
     ) {
         Row(

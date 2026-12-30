@@ -23,15 +23,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -44,7 +44,12 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -52,14 +57,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.MediaSortOption
 import com.example.data.model.MediaType
 import com.example.data.model.StatusFilter
 import com.example.data.model.StatusItem
 import com.example.data.model.WhatsAppVariant
+import com.example.ui.components.CompactSearchBar
 import com.example.ui.components.EmptyIllustrationState
 import com.example.ui.components.MediaGridCard
+import com.example.ui.components.SortDropdownButton
+import com.example.ui.components.computeAdaptiveSpec
+import com.example.ui.components.rememberIsTelevision
 import com.example.ui.viewmodel.StatusUiState
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatusScreen(
     state: StatusUiState,
@@ -68,6 +79,9 @@ fun StatusScreen(
     onImportFromGallery: () -> Unit,
     onRefresh: () -> Unit,
     onFilterChange: (StatusFilter) -> Unit,
+    onSortChange: (MediaSortOption) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSaveAllUnsaved: () -> Unit,
     onItemClick: (StatusItem) -> Unit,
     onItemLongClick: (StatusItem) -> Unit,
     onQuickSave: (StatusItem) -> Unit,
@@ -76,12 +90,11 @@ fun StatusScreen(
     onSaveSelected: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showSearch by remember { mutableStateOf(state.searchQuery.isNotEmpty()) }
+    val isTv = rememberIsTelevision()
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val columns = when {
-            maxWidth >= 840.dp -> 4
-            maxWidth >= 600.dp -> 3
-            else -> 2
-        }
+        val adaptive = computeAdaptiveSpec(maxWidth, maxHeight, isTv)
+        val columns = adaptive.gridColumns
 
         Column(modifier = Modifier.fillMaxSize()) {
             // Selection action bar or compact controls
@@ -128,69 +141,101 @@ fun StatusScreen(
                 }
             }
 
-            // WhatsApp Variant Selector + Import Shortcut
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("wa_variant_selector")
-                ) {
-                    WhatsAppVariant.entries.forEachIndexed { index, variant ->
-                        SegmentedButton(
-                            selected = state.activeVariant == variant,
-                            onClick = { onSelectVariant(variant) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = WhatsAppVariant.entries.size
-                            ),
-                            label = {
-                                Text(
-                                    text = variant.label,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        )
-                    }
-                }
+            // WhatsApp Variant Selector + Filter Chips (single row on tablet landscape/laptop/TV)
+            val photoCount = state.items.count { it.mediaType == MediaType.PHOTO }
+            val videoCount = state.items.count { it.mediaType == MediaType.VIDEO }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Filter chips row + quick actions
+            if (adaptive.useCompactHeaderRow) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = adaptive.horizontalPadding, vertical = adaptive.verticalPadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    val photoCount = state.items.count { it.mediaType == MediaType.PHOTO }
-                    val videoCount = state.items.count { it.mediaType == MediaType.VIDEO }
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .width(280.dp)
+                            .testTag("wa_variant_selector")
+                    ) {
+                        WhatsAppVariant.entries.forEachIndexed { index, variant ->
+                            SegmentedButton(
+                                selected = state.activeVariant == variant,
+                                onClick = { onSelectVariant(variant) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = WhatsAppVariant.entries.size
+                                ),
+                                label = {
+                                    Text(
+                                        text = variant.label,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            )
+                        }
+                    }
 
-                    StatusChipItem(
-                        label = "Semua (${state.items.size})",
-                        selected = state.filter == StatusFilter.ALL,
-                        onClick = { onFilterChange(StatusFilter.ALL) },
-                        testTag = "filter_status_all"
-                    )
-                    StatusChipItem(
-                        label = "Foto ($photoCount)",
-                        selected = state.filter == StatusFilter.PHOTO,
-                        onClick = { onFilterChange(StatusFilter.PHOTO) },
-                        testTag = "filter_status_photo"
-                    )
-                    StatusChipItem(
-                        label = "Video ($videoCount)",
-                        selected = state.filter == StatusFilter.VIDEO,
-                        onClick = { onFilterChange(StatusFilter.VIDEO) },
-                        testTag = "filter_status_video"
-                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusChipItem(
+                            label = "Semua (${state.items.size})",
+                            selected = state.filter == StatusFilter.ALL,
+                            onClick = { onFilterChange(StatusFilter.ALL) },
+                            testTag = "filter_status_all"
+                        )
+                        StatusChipItem(
+                            label = "Baru (${state.unsavedCount})",
+                            selected = state.filter == StatusFilter.UNSAVED,
+                            onClick = { onFilterChange(StatusFilter.UNSAVED) },
+                            testTag = "filter_status_unsaved"
+                        )
+                        StatusChipItem(
+                            label = "Tersimpan (${state.savedCount})",
+                            selected = state.filter == StatusFilter.SAVED,
+                            onClick = { onFilterChange(StatusFilter.SAVED) },
+                            testTag = "filter_status_saved"
+                        )
+                        StatusChipItem(
+                            label = "Foto ($photoCount)",
+                            selected = state.filter == StatusFilter.PHOTO,
+                            onClick = { onFilterChange(StatusFilter.PHOTO) },
+                            testTag = "filter_status_photo"
+                        )
+                        StatusChipItem(
+                            label = "Video ($videoCount)",
+                            selected = state.filter == StatusFilter.VIDEO,
+                            onClick = { onFilterChange(StatusFilter.VIDEO) },
+                            testTag = "filter_status_video"
+                        )
+                    }
 
                     if (state.hasPermission) {
-                        Spacer(modifier = Modifier.width(4.dp))
+                        IconButton(
+                            onClick = {
+                                if (showSearch && state.searchQuery.isNotEmpty()) {
+                                    onSearchQueryChange("")
+                                }
+                                showSearch = !showSearch
+                            },
+                            modifier = Modifier.testTag("status_search_toggle")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = "Cari status",
+                                tint = if (showSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        SortDropdownButton(
+                            selectedOption = state.sortOption,
+                            onSelect = onSortChange,
+                            testTag = "status_sort_button"
+                        )
                         IconButton(
                             onClick = onRefresh,
                             modifier = Modifier.testTag("status_refresh_button")
@@ -199,6 +244,171 @@ fun StatusScreen(
                                 imageVector = Icons.Outlined.Refresh,
                                 contentDescription = stringResource(R.string.cd_refresh),
                                 tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = adaptive.horizontalPadding, vertical = adaptive.verticalPadding)
+                ) {
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("wa_variant_selector")
+                    ) {
+                        WhatsAppVariant.entries.forEachIndexed { index, variant ->
+                            SegmentedButton(
+                                selected = state.activeVariant == variant,
+                                onClick = { onSelectVariant(variant) },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = WhatsAppVariant.entries.size
+                                ),
+                                label = {
+                                    Text(
+                                        text = variant.label,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            StatusChipItem(
+                                label = "Semua (${state.items.size})",
+                                selected = state.filter == StatusFilter.ALL,
+                                onClick = { onFilterChange(StatusFilter.ALL) },
+                                testTag = "filter_status_all"
+                            )
+                            StatusChipItem(
+                                label = "Baru (${state.unsavedCount})",
+                                selected = state.filter == StatusFilter.UNSAVED,
+                                onClick = { onFilterChange(StatusFilter.UNSAVED) },
+                                testTag = "filter_status_unsaved"
+                            )
+                            StatusChipItem(
+                                label = "Tersimpan (${state.savedCount})",
+                                selected = state.filter == StatusFilter.SAVED,
+                                onClick = { onFilterChange(StatusFilter.SAVED) },
+                                testTag = "filter_status_saved"
+                            )
+                            StatusChipItem(
+                                label = "Foto ($photoCount)",
+                                selected = state.filter == StatusFilter.PHOTO,
+                                onClick = { onFilterChange(StatusFilter.PHOTO) },
+                                testTag = "filter_status_photo"
+                            )
+                            StatusChipItem(
+                                label = "Video ($videoCount)",
+                                selected = state.filter == StatusFilter.VIDEO,
+                                onClick = { onFilterChange(StatusFilter.VIDEO) },
+                                testTag = "filter_status_video"
+                            )
+                        }
+
+                        if (state.hasPermission) {
+                            IconButton(
+                                onClick = {
+                                    if (showSearch && state.searchQuery.isNotEmpty()) {
+                                        onSearchQueryChange("")
+                                    }
+                                    showSearch = !showSearch
+                                },
+                                modifier = Modifier.testTag("status_search_toggle")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Search,
+                                    contentDescription = "Cari status",
+                                    tint = if (showSearch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            SortDropdownButton(
+                                selectedOption = state.sortOption,
+                                onSelect = onSortChange,
+                                testTag = "status_sort_button"
+                            )
+                            IconButton(
+                                onClick = onRefresh,
+                                modifier = Modifier.testTag("status_refresh_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Refresh,
+                                    contentDescription = stringResource(R.string.cd_refresh),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = showSearch && state.hasPermission) {
+                CompactSearchBar(
+                    query = state.searchQuery,
+                    placeholder = "Cari nama file status…",
+                    onQueryChange = onSearchQueryChange,
+                    onClose = {
+                        onSearchQueryChange("")
+                        showSearch = false
+                    },
+                    modifier = Modifier.padding(horizontal = adaptive.horizontalPadding, vertical = 4.dp),
+                    testTag = "status_search_input"
+                )
+            }
+
+            AnimatedVisibility(
+                visible = state.hasPermission && state.unsavedCount > 0 && !state.isSelectionMode && !state.isLoading
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = adaptive.horizontalPadding, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${state.unsavedCount} status belum disimpan",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        TextButton(
+                            onClick = onSaveAllUnsaved,
+                            enabled = !state.isSavingBatch,
+                            modifier = Modifier.testTag("status_save_all_new")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (state.isSavingBatch) "Menyimpan…" else "Simpan Semua",
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
@@ -293,17 +503,21 @@ fun StatusScreen(
                 }
 
                 else -> {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    PullToRefreshBox(
+                        isRefreshing = state.isLoading,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(columns),
                             contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 4.dp,
-                                bottom = if (state.isSelectionMode) 96.dp else 24.dp
+                                start = adaptive.horizontalPadding,
+                                end = adaptive.horizontalPadding,
+                                top = 8.dp,
+                                bottom = if (state.isSelectionMode) 96.dp else 28.dp
                             ),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(adaptive.gridSpacing),
+                            verticalArrangement = Arrangement.spacedBy(adaptive.gridSpacing),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .testTag("status_grid")

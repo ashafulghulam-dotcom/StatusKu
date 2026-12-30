@@ -14,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,20 +24,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.Coil
@@ -72,11 +81,16 @@ import coil.decode.VideoFrameDecoder
 import com.example.data.model.MainTab
 import com.example.data.model.WhatsAppVariant
 import com.example.di.AppContainer
+import com.example.ui.components.adaptiveFocusHighlight
+import com.example.ui.components.computeAdaptiveSpec
+import com.example.ui.components.rememberIsTelevision
 import com.example.ui.screens.MediaViewerScreen
 import com.example.ui.screens.SavedScreen
 import com.example.ui.screens.SettingsSheet
 import com.example.ui.screens.SocialScreen
 import com.example.ui.screens.StatusScreen
+import com.example.ui.screens.StudioScreen
+import com.example.ui.screens.ToolsScreen
 import com.example.ui.theme.StatusKuTheme
 import com.example.ui.viewmodel.MainViewModel
 
@@ -163,6 +177,20 @@ private val Destinations = listOf(
         testTag = "nav_tab_social"
     ),
     NavDestination(
+        tab = MainTab.TOOLS,
+        labelRes = R.string.tab_tools,
+        selectedIcon = Icons.Rounded.Tune,
+        unselectedIcon = Icons.Outlined.Tune,
+        testTag = "nav_tab_tools"
+    ),
+    NavDestination(
+        tab = MainTab.STUDIO,
+        labelRes = R.string.tab_studio,
+        selectedIcon = Icons.Rounded.AutoAwesome,
+        unselectedIcon = Icons.Outlined.AutoAwesome,
+        testTag = "nav_tab_studio"
+    ),
+    NavDestination(
         tab = MainTab.SAVED,
         labelRes = R.string.tab_saved,
         selectedIcon = Icons.Rounded.Folder,
@@ -182,8 +210,11 @@ private fun StatusKuApp(viewModel: MainViewModel) {
     val socialResult by viewModel.socialResult.collectAsStateWithLifecycle()
     val downloadTask by viewModel.downloadTask.collectAsStateWithLifecycle()
     val linkHistory by viewModel.linkHistory.collectAsStateWithLifecycle()
-    val viewerPayload by viewModel.viewerPayload.collectAsStateWithLifecycle()
+    val viewerSession by viewModel.viewerSession.collectAsStateWithLifecycle()
     val showSettings by viewModel.showSettings.collectAsStateWithLifecycle()
+    val toolsState by viewModel.toolsState.collectAsStateWithLifecycle()
+    val studioState by viewModel.studioState.collectAsStateWithLifecycle()
+    val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingVariantForFolder by remember { mutableStateOf(WhatsAppVariant.STANDARD) }
@@ -204,6 +235,22 @@ private fun StatusKuApp(viewModel: MainViewModel) {
         }
     }
 
+    val toolsPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onToolMediaPicked(uri)
+        }
+    }
+
+    val toolsBatchPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.onBatchPhotosPicked(uris)
+        }
+    }
+
     val launchFolderPicker: (WhatsAppVariant) -> Unit = { variant ->
         pendingVariantForFolder = variant
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -220,77 +267,135 @@ private fun StatusKuApp(viewModel: MainViewModel) {
         )
     }
 
+    val launchToolsPhotoPicker: () -> Unit = {
+        toolsPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    val launchToolsBatchPhotoPicker: () -> Unit = {
+        toolsBatchPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    val launchToolsVideoPicker: () -> Unit = {
+        toolsPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+        )
+    }
+
+    val launchToolsAnyPicker: () -> Unit = {
+        toolsPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+        )
+    }
+
+    val studioWatermarkPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.onWatermarkPhotosPicked(uris)
+        }
+    }
+
+    val studioAudioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onAudioVideoPicked(uri)
+        }
+    }
+
+    val launchStudioWatermarkPicker: () -> Unit = {
+        studioWatermarkPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    val launchStudioAudioPicker: () -> Unit = {
+        studioAudioPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+        )
+    }
+
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
             snackbarHostState.showSnackbar(message)
         }
     }
 
+    val isTv = rememberIsTelevision()
+
     Box(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
+            val adaptive = computeAdaptiveSpec(maxWidth, maxHeight, isTv)
+            val useRail = adaptive.useNavRail
+            val useSidebar = adaptive.usePermanentSidebar
 
             Scaffold(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 topBar = {
-                    TopAppBar(
-                        title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(99.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer
+                    if (!useSidebar) {
+                        TopAppBar(
+                            title = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    Text(
+                                        text = stringResource(R.string.app_name),
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(99.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Shield,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = "Bebas Iklan",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Shield,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = "Bebas Iklan",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                        },
-                        actions = {
-                            IconButton(
-                                onClick = { viewModel.setShowSettings(true) },
-                                modifier = Modifier.testTag("open_settings_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = stringResource(R.string.cd_settings),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background
+                            },
+                            actions = {
+                                IconButton(
+                                    onClick = { viewModel.setShowSettings(true) },
+                                    modifier = Modifier.testTag("open_settings_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Settings,
+                                        contentDescription = stringResource(R.string.cd_settings),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background
+                            )
                         )
-                    )
+                    }
                 },
                 bottomBar = {
-                    if (!useRail) {
+                    if (!useRail && !useSidebar) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                             tonalElevation = 2.dp
@@ -309,7 +414,10 @@ private fun StatusKuApp(viewModel: MainViewModel) {
                                     label = {
                                         Text(
                                             text = stringResource(dest.labelRes),
-                                            style = MaterialTheme.typography.labelMedium
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     modifier = Modifier.testTag(dest.testTag)
@@ -324,7 +432,14 @@ private fun StatusKuApp(viewModel: MainViewModel) {
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    if (useRail) {
+                    if (useSidebar) {
+                        AdaptiveSidebar(
+                            currentTab = currentTab,
+                            isTv = adaptive.isTv,
+                            onSelectTab = viewModel::selectTab,
+                            onOpenSettings = { viewModel.setShowSettings(true) }
+                        )
+                    } else if (useRail) {
                         NavigationRail(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                             modifier = Modifier.fillMaxHeight()
@@ -360,6 +475,9 @@ private fun StatusKuApp(viewModel: MainViewModel) {
                                     onImportFromGallery = launchPhotoPicker,
                                     onRefresh = viewModel::refreshStatuses,
                                     onFilterChange = viewModel::setStatusFilter,
+                                    onSortChange = viewModel::setStatusSort,
+                                    onSearchQueryChange = viewModel::setStatusSearchQuery,
+                                    onSaveAllUnsaved = viewModel::saveAllUnsavedStatuses,
                                     onItemClick = viewModel::openStatusViewer,
                                     onItemLongClick = viewModel::toggleStatusSelection,
                                     onQuickSave = viewModel::saveStatusItem,
@@ -386,13 +504,94 @@ private fun StatusKuApp(viewModel: MainViewModel) {
                                     onClearHistory = viewModel::clearAllHistory
                                 )
                             }
+                            MainTab.TOOLS -> {
+                                ToolsScreen(
+                                    state = toolsState,
+                                    onModeChange = viewModel::setToolMode,
+                                    onPickPhoto = launchToolsPhotoPicker,
+                                    onPickVideo = launchToolsVideoPicker,
+                                    onPickAny = launchToolsAnyPicker,
+                                    onPickBatchPhotos = launchToolsBatchPhotoPicker,
+                                    onClearMedia = viewModel::clearToolMedia,
+                                    onClearBatch = viewModel::clearBatchPhotos,
+                                    onPhotoQualityChange = viewModel::setPhotoQuality,
+                                    onPhotoResolutionChange = viewModel::setPhotoResolution,
+                                    onPhotoFormatChange = viewModel::setPhotoFormat,
+                                    onPhotoTargetSizeChange = viewModel::setPhotoTargetSize,
+                                    onVideoQualityChange = viewModel::setVideoQualityPreset,
+                                    onVideoTargetSizeChange = viewModel::setVideoTargetSize,
+                                    onVideoFormatChange = viewModel::setVideoFormat,
+                                    onCropRatioChange = viewModel::setPhotoCropRatio,
+                                    onRotate90 = viewModel::rotatePhoto90,
+                                    onToggleFlip = viewModel::toggleFlipPhoto,
+                                    onResetTransform = viewModel::resetPhotoTransform,
+                                    onStripExifChange = viewModel::setStripExif,
+                                    onStartProcess = viewModel::runToolProcess,
+                                    onCancelProcess = viewModel::cancelToolProcess,
+                                    onStartBatch = viewModel::runBatchPhotoProcess,
+                                    onCancelBatch = viewModel::cancelBatchProcess,
+                                    onViewResult = viewModel::openToolResultViewer,
+                                    onShareResult = viewModel::shareToolResult,
+                                    onRepostResult = viewModel::repostToolResult,
+                                    onViewProcessedItem = viewModel::openProcessedItemViewer,
+                                    onRepostProcessedItem = viewModel::repostProcessedItem
+                                )
+                            }
+                            MainTab.STUDIO -> {
+                                StudioScreen(
+                                    state = studioState,
+                                    onSelectTool = viewModel::setStudioTool,
+                                    onCountryCodeChange = viewModel::setDirectCountryCode,
+                                    onPhoneChange = viewModel::setDirectPhoneNumber,
+                                    onDirectMessageChange = viewModel::setDirectMessage,
+                                    onDirectVariantChange = viewModel::setDirectVariant,
+                                    onOpenDirectChat = viewModel::openDirectWhatsAppChat,
+                                    onQrLinkChange = viewModel::setQrLinkInput,
+                                    onQrLabelChange = viewModel::setQrLabelInput,
+                                    onQrThemeChange = viewModel::setQrTheme,
+                                    onQrIncludeCardFrameChange = viewModel::setQrIncludeCardFrame,
+                                    onSaveQr = viewModel::saveQrCode,
+                                    onQuoteTextChange = viewModel::setQuoteText,
+                                    onQuoteAuthorChange = viewModel::setQuoteAuthor,
+                                    onQuoteThemeChange = viewModel::setQuoteTheme,
+                                    onQuoteAlignChange = viewModel::setQuoteAlign,
+                                    onQuoteFontSizeChange = viewModel::setQuoteFontSize,
+                                    onSaveQuote = viewModel::saveQuoteCard,
+                                    onPickWatermarkPhotos = launchStudioWatermarkPicker,
+                                    onClearWatermarkPhotos = viewModel::clearWatermarkPhotos,
+                                    onWatermarkTextChange = viewModel::updateWatermarkText,
+                                    onWatermarkPositionChange = viewModel::updateWatermarkPosition,
+                                    onWatermarkSizeChange = viewModel::updateWatermarkSize,
+                                    onWatermarkOpacityChange = viewModel::updateWatermarkOpacity,
+                                    onWatermarkLightTextChange = viewModel::updateWatermarkLightText,
+                                    onWatermarkBackdropChange = viewModel::updateWatermarkBackdrop,
+                                    onStartWatermark = viewModel::runBatchWatermark,
+                                    onCancelWatermark = viewModel::cancelWatermark,
+                                    onPickAudioVideo = launchStudioAudioPicker,
+                                    onClearAudioVideo = viewModel::clearAudioVideo,
+                                    onStartAudioExtract = viewModel::runAudioExtraction,
+                                    onCancelAudioExtract = viewModel::cancelAudioExtraction,
+                                    onPlayAudioInApp = viewModel::openAudioInViewer,
+                                    onOpenAudioExternal = viewModel::openAudioResult,
+                                    onShareAudio = viewModel::shareAudioResult,
+                                    onViewResult = viewModel::openProcessedItemViewer,
+                                    onShareResult = viewModel::shareProcessedItem,
+                                    onRepostResult = viewModel::repostProcessedItem
+                                )
+                            }
                             MainTab.SAVED -> {
                                 SavedScreen(
                                     state = savedState,
                                     onFilterChange = viewModel::setSavedFilter,
+                                    onSortChange = viewModel::setSavedSort,
+                                    onSearchQueryChange = viewModel::setSavedSearchQuery,
                                     onItemClick = viewModel::openSavedViewer,
                                     onItemLongClick = { entity ->
                                         viewModel.toggleSavedSelection(entity.id)
+                                    },
+                                    onToggleFavorite = viewModel::toggleSavedFavorite,
+                                    onSendToTools = { entity ->
+                                        viewModel.sendMediaToTools(Uri.parse(entity.savedUri))
                                     },
                                     onSelectAll = viewModel::selectAllSaved,
                                     onClearSelection = viewModel::clearSavedSelection,
@@ -409,17 +608,25 @@ private fun StatusKuApp(viewModel: MainViewModel) {
 
         // Full-screen immersive Photo/Video Viewer overlay
         AnimatedVisibility(
-            visible = viewerPayload != null,
+            visible = viewerSession != null,
             enter = fadeIn(),
             exit = fadeOut()
         ) {
-            viewerPayload?.let { payload ->
+            viewerSession?.let { session ->
                 MediaViewerScreen(
-                    payload = payload,
+                    session = session,
+                    onIndexChange = viewModel::updateViewerIndex,
+                    onLoadDetail = viewModel::loadViewerDetail,
                     onClose = viewModel::closeViewer,
                     onSave = viewModel::saveViewerItem,
                     onShare = viewModel::shareViewerItem,
                     onRepostWa = viewModel::repostViewerItem,
+                    onToggleFavorite = viewModel::toggleViewerFavorite,
+                    onOpenInTools = {
+                        session.activeItem?.let { item ->
+                            viewModel.sendMediaToTools(item.uri)
+                        }
+                    },
                     onDelete = viewModel::deleteViewerItem
                 )
             }
@@ -430,6 +637,7 @@ private fun StatusKuApp(viewModel: MainViewModel) {
                 settings = settings,
                 hasWaPermission = viewModel.mediaStoreHelper.hasPersistedReadPermission(settings.waTreeUri),
                 hasWaBusinessPermission = viewModel.mediaStoreHelper.hasPersistedReadPermission(settings.waBusinessTreeUri),
+                cacheSizeBytes = cacheSizeBytes,
                 onDismiss = { viewModel.setShowSettings(false) },
                 onThemeChange = viewModel::setThemeMode,
                 onReconnectFolder = { variant ->
@@ -439,8 +647,139 @@ private fun StatusKuApp(viewModel: MainViewModel) {
                 onDisconnectFolder = viewModel::disconnectFolder,
                 onClearHistory = {
                     viewModel.clearAllHistory()
-                }
+                },
+                onClearCache = viewModel::clearAppCache,
+                onCleanupMissing = viewModel::cleanupMissingSavedEntries
             )
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveSidebar(
+    currentTab: MainTab,
+    isTv: Boolean,
+    onSelectTab: (MainTab) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        tonalElevation = 1.dp,
+        modifier = Modifier
+            .width(if (isTv) 244.dp else 224.dp)
+            .fillMaxHeight()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = if (isTv) 24.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (isTv) "TV • Bebas Iklan" else "Bebas Iklan",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Destinations.forEach { dest ->
+                val selected = currentTab == dest.tab
+                val itemShape = RoundedCornerShape(14.dp)
+                Surface(
+                    shape = itemShape,
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .adaptiveFocusHighlight(shape = itemShape, scaleOnFocus = 1.03f, borderWidth = 2.dp)
+                        .clip(itemShape)
+                        .clickable { onSelectTab(dest.tab) }
+                        .testTag(dest.testTag)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                            contentDescription = null,
+                            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = stringResource(dest.labelRes),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            val settingsShape = RoundedCornerShape(14.dp)
+            Surface(
+                shape = settingsShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .adaptiveFocusHighlight(shape = settingsShape, scaleOnFocus = 1.03f, borderWidth = 2.dp)
+                    .clip(settingsShape)
+                    .clickable(onClick = onOpenSettings)
+                    .testTag("open_settings_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = stringResource(R.string.cd_settings),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }

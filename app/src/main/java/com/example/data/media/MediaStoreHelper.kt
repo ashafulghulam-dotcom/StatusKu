@@ -157,15 +157,15 @@ class MediaStoreHelper(private val context: Context) {
     ): SaveResult = withContext(Dispatchers.IO) {
         val safeName = sanitizeFileName(rawFileName)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val collection = if (mediaType == MediaType.VIDEO) {
-                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            } else {
-                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val collection = when (mediaType) {
+                MediaType.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                MediaType.AUDIO -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                MediaType.PHOTO -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             }
-            val relativePath = if (mediaType == MediaType.VIDEO) {
-                "${Environment.DIRECTORY_MOVIES}/StatusKu"
-            } else {
-                "${Environment.DIRECTORY_PICTURES}/StatusKu"
+            val relativePath = when (mediaType) {
+                MediaType.VIDEO -> "${Environment.DIRECTORY_MOVIES}/StatusKu"
+                MediaType.AUDIO -> "${Environment.DIRECTORY_MUSIC}/StatusKu"
+                MediaType.PHOTO -> "${Environment.DIRECTORY_PICTURES}/StatusKu"
             }
 
             val values = ContentValues().apply {
@@ -177,7 +177,7 @@ class MediaStoreHelper(private val context: Context) {
 
             val resolver = context.contentResolver
             val itemUri = resolver.insert(collection, values)
-                ?: error("Gagal membuat file di galeri perangkat.")
+                ?: error("Gagal membuat file di penyimpanan perangkat.")
 
             try {
                 var totalCopied = 0L
@@ -205,8 +205,11 @@ class MediaStoreHelper(private val context: Context) {
             }
         } else {
             val baseDir = context.getExternalFilesDir(
-                if (mediaType == MediaType.VIDEO) Environment.DIRECTORY_MOVIES
-                else Environment.DIRECTORY_PICTURES
+                when (mediaType) {
+                    MediaType.VIDEO -> Environment.DIRECTORY_MOVIES
+                    MediaType.AUDIO -> Environment.DIRECTORY_MUSIC
+                    MediaType.PHOTO -> Environment.DIRECTORY_PICTURES
+                }
             ) ?: context.filesDir
             val targetDir = File(baseDir, "StatusKu").apply { mkdirs() }
             val targetFile = uniqueFile(targetDir, safeName)
@@ -251,6 +254,28 @@ class MediaStoreHelper(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    suspend fun getCacheSizeBytes(): Long = withContext(Dispatchers.IO) {
+        directorySize(context.cacheDir)
+    }
+
+    suspend fun clearCacheDir(): Long = withContext(Dispatchers.IO) {
+        val before = directorySize(context.cacheDir)
+        runCatching {
+            context.cacheDir.listFiles()?.forEach { child ->
+                // Preserve Coil's image_cache subfolder if active or clear safely
+                child.deleteRecursively()
+            }
+        }
+        val after = directorySize(context.cacheDir)
+        (before - after).coerceAtLeast(0L)
+    }
+
+    private fun directorySize(file: File?): Long {
+        if (file == null || !file.exists()) return 0L
+        if (file.isFile) return file.length()
+        return file.listFiles()?.sumOf { directorySize(it) } ?: 0L
+    }
+
     fun queryDisplayName(uri: Uri): String? {
         return runCatching {
             context.contentResolver.query(
@@ -267,10 +292,10 @@ class MediaStoreHelper(private val context: Context) {
 
     fun queryMimeAndType(uri: Uri): Pair<String, MediaType> {
         val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-        val type = if (mime.startsWith("video/", ignoreCase = true)) {
-            MediaType.VIDEO
-        } else {
-            MediaType.PHOTO
+        val type = when {
+            mime.startsWith("video/", ignoreCase = true) -> MediaType.VIDEO
+            mime.startsWith("audio/", ignoreCase = true) -> MediaType.AUDIO
+            else -> MediaType.PHOTO
         }
         return mime to type
     }
@@ -333,6 +358,66 @@ class MediaStoreHelper(private val context: Context) {
         }
     }
 
+    fun openMediaExternally(uri: Uri, mimeType: String, chooserTitle: String = "Putar dengan…"): Boolean {
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(intent, chooserTitle).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openDirectWhatsAppChat(
+        phoneDigits: String,
+        message: String,
+        variant: WhatsAppVariant = WhatsAppVariant.STANDARD
+    ): Boolean {
+        val cleanDigits = phoneDigits.filter { it.isDigit() }
+        if (cleanDigits.length < 7) return false
+        val encodedText = Uri.encode(message.trim())
+        val uri = if (encodedText.isNotEmpty()) {
+            Uri.parse("https://api.whatsapp.com/send?phone=$cleanDigits&text=$encodedText")
+        } else {
+            Uri.parse("https://api.whatsapp.com/send?phone=$cleanDigits")
+        }
+        val pm = context.packageManager
+        val directIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage(variant.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (directIntent.resolveActivity(pm) != null) {
+            context.startActivity(directIntent)
+            return true
+        }
+        val fallbackPkg = if (variant == WhatsAppVariant.STANDARD) {
+            WhatsAppVariant.BUSINESS.packageName
+        } else {
+            WhatsAppVariant.STANDARD.packageName
+        }
+        val fallbackIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage(fallbackPkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (fallbackIntent.resolveActivity(pm) != null) {
+            context.startActivity(fallbackIntent)
+            return true
+        }
+        // Fallback to browser wa.me link
+        return runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            true
+        }.getOrDefault(false)
+    }
+
     private fun uniqueFile(dir: File, name: String): File {
         var candidate = File(dir, name)
         if (!candidate.exists()) return candidate
@@ -373,8 +458,16 @@ class MediaStoreHelper(private val context: Context) {
         fun generateFileName(mediaType: MediaType, extension: String?): String {
             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val ext = extension?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
-                ?: if (mediaType == MediaType.VIDEO) "mp4" else "jpg"
-            val prefix = if (mediaType == MediaType.VIDEO) "VID_StatusKu" else "IMG_StatusKu"
+                ?: when (mediaType) {
+                    MediaType.VIDEO -> "mp4"
+                    MediaType.AUDIO -> "m4a"
+                    MediaType.PHOTO -> "jpg"
+                }
+            val prefix = when (mediaType) {
+                MediaType.VIDEO -> "VID_StatusKu"
+                MediaType.AUDIO -> "AUD_StatusKu"
+                MediaType.PHOTO -> "IMG_StatusKu"
+            }
             return "${prefix}_$timestamp.$ext"
         }
 
@@ -385,11 +478,18 @@ class MediaStoreHelper(private val context: Context) {
                 "mov" -> "video/quicktime"
                 "3gp" -> "video/3gpp"
                 "mkv" -> "video/x-matroska"
+                "m4a", "aac" -> "audio/mp4"
+                "mp3" -> "audio/mpeg"
+                "ogg", "opus" -> "audio/ogg"
                 "png" -> "image/png"
                 "webp" -> "image/webp"
                 "gif" -> "image/gif"
                 "jpg", "jpeg" -> "image/jpeg"
-                else -> if (mediaType == MediaType.VIDEO) "video/mp4" else "image/jpeg"
+                else -> when (mediaType) {
+                    MediaType.VIDEO -> "video/mp4"
+                    MediaType.AUDIO -> "audio/mp4"
+                    MediaType.PHOTO -> "image/jpeg"
+                }
             }
         }
 
