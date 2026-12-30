@@ -1,0 +1,6 @@
+{
+  "name": "StatusKu",
+  "description": "Aplikasi pengunduh status WhatsApp serta foto dan video dari media sosial yang cepat, bersih, dan bebas iklan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
