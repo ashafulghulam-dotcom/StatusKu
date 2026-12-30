@@ -81,7 +81,8 @@ data class AnalyzedMedia(
     val mimeType: String,
     val fileExtension: String,
     val platform: SocialPlatform,
-    val estimatedSizeBytes: Long = -1L
+    val estimatedSizeBytes: Long = -1L,
+    val qualityLabel: String? = null
 )
 
 data class DownloadTaskState(
@@ -97,7 +98,10 @@ data class DownloadTaskState(
 sealed interface SocialUiResult {
     data object Idle : SocialUiResult
     data object Analyzing : SocialUiResult
-    data class Preview(val media: AnalyzedMedia) : SocialUiResult
+    data class Preview(
+        val media: AnalyzedMedia,
+        val alternatives: List<AnalyzedMedia> = emptyList()
+    ) : SocialUiResult
     data class Error(
         val message: String,
         val detail: String,

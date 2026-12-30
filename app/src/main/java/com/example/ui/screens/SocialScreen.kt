@@ -90,6 +90,7 @@ fun SocialScreen(
     onUrlChange: (String) -> Unit,
     onAnalyzeClick: () -> Unit,
     onDownloadMedia: (AnalyzedMedia) -> Unit,
+    onDownloadAll: (List<AnalyzedMedia>) -> Unit = { list -> list.firstOrNull()?.let(onDownloadMedia) },
     onCancelDownload: () -> Unit,
     onOpenExternal: (String) -> Unit,
     onImportFromGallery: () -> Unit,
@@ -364,8 +365,10 @@ fun SocialScreen(
                     is SocialUiResult.Preview -> {
                         AnalyzedMediaCard(
                             media = result.media,
+                            alternatives = result.alternatives,
                             isDownloading = downloadTask.isActive,
-                            onDownload = { onDownloadMedia(result.media) },
+                            onDownload = { selected -> onDownloadMedia(selected) },
+                            onDownloadAll = { all -> onDownloadAll(all) },
                             onOpenExternal = { onOpenExternal(result.media.originalUrl) }
                         )
                     }
@@ -400,8 +403,12 @@ fun SocialScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     if (result.openableUrl != null) {
                                         OutlinedButton(
                                             onClick = { onOpenExternal(result.openableUrl) },
@@ -414,14 +421,21 @@ fun SocialScreen(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Buka Browser")
+                                            Text("Buka Browser", maxLines = 1, softWrap = false)
                                         }
                                     }
-                                    TextButton(
+                                    OutlinedButton(
                                         onClick = onImportFromGallery,
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.height(48.dp)
                                     ) {
-                                        Text("Impor dari Galeri")
+                                        Icon(
+                                            imageVector = Icons.Outlined.PhotoLibrary,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Impor Galeri", maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -522,13 +536,19 @@ fun SocialScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AnalyzedMediaCard(
     media: AnalyzedMedia,
+    alternatives: List<AnalyzedMedia>,
     isDownloading: Boolean,
-    onDownload: () -> Unit,
+    onDownload: (AnalyzedMedia) -> Unit,
+    onDownloadAll: (List<AnalyzedMedia>) -> Unit,
     onOpenExternal: () -> Unit
 ) {
+    val allItems = listOf(media) + alternatives
+    val isCarouselPhotos = alternatives.isNotEmpty() && allItems.all { it.mediaType == MediaType.PHOTO }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -578,7 +598,15 @@ private fun AnalyzedMediaCard(
                             .padding(10.dp)
                     ) {
                         Text(
-                            text = "${media.platform.displayName} • ${media.fileExtension.uppercase()}",
+                            text = buildString {
+                                append(media.platform.displayName)
+                                append(" • ")
+                                if (isCarouselPhotos) {
+                                    append("${allItems.size} Foto")
+                                } else {
+                                    append(media.qualityLabel ?: media.fileExtension.uppercase())
+                                }
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -599,7 +627,11 @@ private fun AnalyzedMediaCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = if (media.mediaType == MediaType.VIDEO) "Video Siap Diunduh" else "Foto Siap Diunduh",
+                    text = when {
+                        isCarouselPhotos -> "${allItems.size} Foto Siap Diunduh"
+                        media.mediaType == MediaType.VIDEO -> "Video Siap Diunduh"
+                        else -> "Foto Siap Diunduh"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -627,7 +659,9 @@ private fun AnalyzedMediaCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
-                    onClick = onDownload,
+                    onClick = {
+                        if (isCarouselPhotos) onDownloadAll(allItems) else onDownload(media)
+                    },
                     enabled = !isDownloading,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
@@ -642,8 +676,14 @@ private fun AnalyzedMediaCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.social_download_btn),
-                        fontWeight = FontWeight.SemiBold
+                        text = when {
+                            isCarouselPhotos -> "Unduh Semua (${allItems.size})"
+                            !media.qualityLabel.isNullOrBlank() && alternatives.isNotEmpty() ->
+                                "Unduh ${media.qualityLabel}"
+                            else -> stringResource(R.string.social_download_btn)
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
                 IconButton(
@@ -658,6 +698,36 @@ private fun AnalyzedMediaCard(
                         contentDescription = "Buka tautan asli",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            // Optional secondary quality buttons (e.g. SD video when HD is primary)
+            if (!isCarouselPhotos && alternatives.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    alternatives.forEach { alt ->
+                        OutlinedButton(
+                            onClick = { onDownload(alt) },
+                            enabled = !isDownloading,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Unduh ${alt.qualityLabel ?: alt.fileExtension.uppercase()}",
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -377,6 +377,7 @@ private fun StatusKuApp(viewModel: MainViewModel) {
                                     onUrlChange = viewModel::onUrlInputChanged,
                                     onAnalyzeClick = { viewModel.analyzeSocialUrl() },
                                     onDownloadMedia = viewModel::downloadAnalyzedMedia,
+                                    onDownloadAll = viewModel::downloadAllMedia,
                                     onCancelDownload = viewModel::cancelActiveDownload,
                                     onOpenExternal = viewModel::openExternalUrl,
                                     onImportFromGallery = launchPhotoPicker,

@@ -350,7 +350,10 @@ class MainViewModel(
             _socialResult.value = SocialUiResult.Analyzing
             when (val res = repository.analyzeSocialUrl(target)) {
                 is SocialMediaExtractor.ExtractResult.Success -> {
-                    _socialResult.value = SocialUiResult.Preview(res.media)
+                    _socialResult.value = SocialUiResult.Preview(
+                        media = res.media,
+                        alternatives = res.alternatives
+                    )
                 }
                 is SocialMediaExtractor.ExtractResult.Failure -> {
                     _socialResult.value = SocialUiResult.Error(
@@ -359,6 +362,50 @@ class MainViewModel(
                         openableUrl = res.openableUrl
                     )
                 }
+            }
+        }
+    }
+
+    fun downloadAllMedia(items: List<AnalyzedMedia>) {
+        if (items.isEmpty()) return
+        if (items.size == 1) {
+            downloadAnalyzedMedia(items.first())
+            return
+        }
+        if (_downloadTask.value.isActive) {
+            emitMessage("Tunggu unduhan aktif selesai.")
+            return
+        }
+        downloadJob = viewModelScope.launch {
+            var successCount = 0
+            items.forEachIndexed { index, media ->
+                _downloadTask.value = DownloadTaskState(
+                    url = media.originalUrl,
+                    title = "${index + 1}/${items.size}: ${media.title}",
+                    isActive = true,
+                    downloadedBytes = 0L,
+                    totalBytes = media.estimatedSizeBytes,
+                    progress = (index.toFloat() / items.size.toFloat()),
+                    statusText = "Mengunduh ${index + 1} dari ${items.size}…"
+                )
+                val res = repository.downloadSocialMedia(media) { downloaded, total ->
+                    val frac = if (total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else -1f
+                    _downloadTask.update {
+                        it.copy(
+                            downloadedBytes = downloaded,
+                            totalBytes = total,
+                            progress = frac,
+                            statusText = "${index + 1}/${items.size} • ${MediaStoreHelper.formatFileSize(downloaded)}"
+                        )
+                    }
+                }
+                if (res.isSuccess) successCount++
+            }
+            _downloadTask.value = DownloadTaskState()
+            emitMessage("$successCount dari ${items.size} media berhasil disimpan ke Galeri!")
+            if (successCount > 0) {
+                _socialResult.value = SocialUiResult.Idle
+                _urlInput.value = ""
             }
         }
     }
