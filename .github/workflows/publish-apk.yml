@@ -7,6 +7,7 @@ on:
       - master
     paths:
       - apk-distribution/app-debug.apk
+      - apk-distribution/app-debug.apk.sha256
   workflow_dispatch:
 
 permissions:
@@ -39,10 +40,16 @@ jobs:
             exit 1
           fi
 
-          (cd apk-distribution && sha256sum -c app-debug.apk.sha256)
+          EXPECTED_SHA=$(awk 'NR==1{print $1}' "$SHA_PATH" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          ACTUAL_SHA=$(sha256sum "$APK_PATH" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')
+
+          if [ -z "$EXPECTED_SHA" ] || [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "::error::SHA-256 mismatch! expected=${EXPECTED_SHA} actual=${ACTUAL_SHA}"
+            exit 1
+          fi
+
           unzip -tq "$APK_PATH"
 
-          ACTUAL_SHA=$(sha256sum "$APK_PATH" | awk '{print $1}')
           SIZE_BYTES=$(stat -c '%s' "$APK_PATH")
           SIZE_HUMAN=$(numfmt --to=iec-i --suffix=B "$SIZE_BYTES")
 
