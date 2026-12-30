@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -8,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -69,7 +71,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -319,6 +325,91 @@ private fun StatusKuApp(viewModel: MainViewModel) {
         )
     }
 
+    val stickerPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onStickerPhotoPicked(uri)
+        }
+    }
+
+    val bgPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.onBgPhotoPicked(uri)
+        }
+    }
+
+    val scanPhotosPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.onScanPhotosPicked(uris)
+        }
+    }
+
+    val context = LocalContext.current
+    val mlKitScannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+            val pageUris = scanResult?.pages?.map { it.imageUri }.orEmpty()
+            val pdfUri = scanResult?.pdf?.uri
+            viewModel.onMlKitScanSuccess(pageUris, pdfUri)
+        }
+    }
+
+    val mlKitScannerClient = remember {
+        val options = GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setPageLimit(15)
+            .setResultFormats(
+                GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
+                GmsDocumentScannerOptions.RESULT_FORMAT_PDF
+            )
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+        GmsDocumentScanning.getClient(options)
+    }
+
+    val launchCameraDocScanner: () -> Unit = {
+        val activity = context as? Activity
+        if (activity != null) {
+            mlKitScannerClient.getStartScanIntent(activity)
+                .addOnSuccessListener { intentSender ->
+                    val request = IntentSenderRequest.Builder(intentSender).build()
+                    mlKitScannerLauncher.launch(request)
+                }
+                .addOnFailureListener {
+                    viewModel.notifyMessage(
+                        "Pemindai kamera ML Kit belum tersedia di perangkat ini. Gunakan Pilih Foto dari Galeri."
+                    )
+                }
+        } else {
+            viewModel.notifyMessage("Tidak dapat membuka pemindai kamera.")
+        }
+    }
+
+    val launchStickerPhotoPicker: () -> Unit = {
+        stickerPhotoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    val launchBgPhotoPicker: () -> Unit = {
+        bgPhotoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    val launchScanPhotosPicker: () -> Unit = {
+        scanPhotosPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
     LaunchedEffect(Unit) {
         viewModel.messages.collect { message ->
             snackbarHostState.showSnackbar(message)
@@ -551,6 +642,33 @@ private fun StatusKuApp(viewModel: MainViewModel) {
                                     onQrThemeChange = viewModel::setQrTheme,
                                     onQrIncludeCardFrameChange = viewModel::setQrIncludeCardFrame,
                                     onSaveQr = viewModel::saveQrCode,
+                                    onPickStickerPhoto = launchStickerPhotoPicker,
+                                    onClearStickerPhoto = viewModel::clearStickerPhoto,
+                                    onStickerShapeChange = viewModel::setStickerShape,
+                                    onStickerWhiteBorderChange = viewModel::setStickerWhiteBorder,
+                                    onStickerBorderWidthChange = viewModel::setStickerBorderWidth,
+                                    onStickerTopTextChange = viewModel::setStickerTopText,
+                                    onStickerBottomTextChange = viewModel::setStickerBottomText,
+                                    onRenderStickerPreview = viewModel::renderStickerPreview,
+                                    onSaveSticker = viewModel::saveSticker,
+                                    onPickBgPhoto = launchBgPhotoPicker,
+                                    onClearBgPhoto = viewModel::clearBgPhoto,
+                                    onBgEngineChange = viewModel::setBgEngine,
+                                    onBgToleranceChange = viewModel::setBgTolerance,
+                                    onBgFillPresetChange = viewModel::setBgFillPreset,
+                                    onRetryBgProcess = viewModel::runBackgroundRemoval,
+                                    onSaveBg = viewModel::saveBgRemovedImage,
+                                    onSendBgToSticker = viewModel::sendBgResultToSticker,
+                                    onLaunchCameraScan = launchCameraDocScanner,
+                                    onPickScanPhotos = launchScanPhotosPicker,
+                                    onClearScanPhotos = viewModel::clearScanPhotos,
+                                    onScanFilterChange = viewModel::setScanFilter,
+                                    onRotateScan90 = viewModel::rotateScan90,
+                                    onScanExportPdfChange = viewModel::setScanExportPdf,
+                                    onRenderScanPreview = viewModel::renderScanPreview,
+                                    onSaveScannedPhotos = viewModel::saveScannedPhotos,
+                                    onOpenScanPdf = viewModel::openScanPdf,
+                                    onShareScanPdf = viewModel::shareScanPdf,
                                     onQuoteTextChange = viewModel::setQuoteText,
                                     onQuoteAuthorChange = viewModel::setQuoteAuthor,
                                     onQuoteThemeChange = viewModel::setQuoteTheme,

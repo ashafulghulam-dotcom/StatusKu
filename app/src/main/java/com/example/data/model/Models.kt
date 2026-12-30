@@ -26,7 +26,10 @@ enum class MediaSource {
     QUOTE_CREATED,
     WATERMARKED,
     AUDIO_EXTRACTED,
-    QR_CREATED
+    QR_CREATED,
+    STICKER_CREATED,
+    BG_REMOVED,
+    SCAN_CREATED
 }
 
 enum class ThemeMode {
@@ -309,11 +312,62 @@ data class SplitVideoResult(
 
 enum class StudioTool(val label: String) {
     DIRECT_CHAT("Direct WA"),
+    STICKER_MAKER("Stiker WA"),
+    BG_REMOVER("Hapus BG"),
+    CAM_SCANNER("CamScanner"),
     QR_CODE("QR Code"),
     QUOTE_MAKER("Quote 9:16"),
     WATERMARK("Watermark"),
     AUDIO_EXTRACT("Audio")
 }
+
+enum class StickerShape(val label: String) {
+    CIRCLE("Bulat"),
+    ROUNDED("Membulat"),
+    POLAROID("Polaroid"),
+    SQUARE("Kotak")
+}
+
+data class StickerConfig(
+    val shape: StickerShape = StickerShape.ROUNDED,
+    val whiteBorder: Boolean = true,
+    val borderWidthPx: Int = 14,
+    val topText: String = "",
+    val bottomText: String = ""
+)
+
+enum class BgRemoveEngine(val label: String) {
+    AUTO_MLKIT("Otomatis AI"),
+    COLOR_CHROMA("Warna Latar")
+}
+
+enum class BgFillPreset(val label: String, val colorHex: Long?) {
+    TRANSPARENT("Transparan", null),
+    WHITE("Putih", 0xFFFFFFFF),
+    BLACK("Hitam", 0xFF0F172A),
+    EMERALD("Zamrud", 0xFF059669),
+    CREAM("Krem", 0xFFFFFBEB),
+    SKY("Biru Langit", 0xFFE0F2FE)
+}
+
+enum class ScanFilter(val label: String) {
+    MAGIC("Tajam"),
+    BW("Hitam Putih"),
+    GRAYSCALE("Abu-abu"),
+    ORIGINAL("Asli")
+}
+
+data class ScanPdfResult(
+    val savedUri: Uri,
+    val fileName: String,
+    val pageCount: Int,
+    val sizeBytes: Long
+)
+
+data class ScanSaveResult(
+    val pages: List<ToolProcessedResult>,
+    val pdfResult: ScanPdfResult? = null
+)
 
 enum class QrTheme(
     val label: String,

@@ -459,6 +459,9 @@ fun SavedScreen(
                                 MediaSource.WATERMARKED.name -> "Watermark"
                                 MediaSource.AUDIO_EXTRACTED.name -> "Audio"
                                 MediaSource.QR_CREATED.name -> "QR"
+                                MediaSource.STICKER_CREATED.name -> "Stiker"
+                                MediaSource.BG_REMOVED.name -> "Hapus BG"
+                                MediaSource.SCAN_CREATED.name -> "Scan"
                                 else -> "Impor"
                             }
                             val isSelected = entity.id in state.selectedIds

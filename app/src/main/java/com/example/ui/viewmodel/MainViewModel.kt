@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -10,6 +11,8 @@ import com.example.data.media.MediaStoreHelper
 import com.example.data.model.AnalyzedMedia
 import com.example.data.model.AudioExtractResult
 import com.example.data.model.BatchToolResult
+import com.example.data.model.BgFillPreset
+import com.example.data.model.BgRemoveEngine
 import com.example.data.model.DownloadTaskState
 import com.example.data.model.MainTab
 import com.example.data.model.MediaDetailInfo
@@ -25,11 +28,16 @@ import com.example.data.model.QuoteAlign
 import com.example.data.model.QuoteFontSize
 import com.example.data.model.QuoteTheme
 import com.example.data.model.SavedFilter
+import com.example.data.model.ScanFilter
+import com.example.data.model.ScanPdfResult
+import com.example.data.model.ScanSaveResult
 import com.example.data.model.SelectedToolMedia
 import com.example.data.model.SocialUiResult
 import com.example.data.model.SplitVideoResult
 import com.example.data.model.StatusFilter
 import com.example.data.model.StatusItem
+import com.example.data.model.StickerConfig
+import com.example.data.model.StickerShape
 import com.example.data.model.StudioTool
 import com.example.data.model.ThemeMode
 import com.example.data.model.ToolMode
@@ -125,7 +133,10 @@ data class SavedUiState(
                     it.source == MediaSource.QUOTE_CREATED.name ||
                         it.source == MediaSource.WATERMARKED.name ||
                         it.source == MediaSource.AUDIO_EXTRACTED.name ||
-                        it.source == MediaSource.QR_CREATED.name
+                        it.source == MediaSource.QR_CREATED.name ||
+                        it.source == MediaSource.STICKER_CREATED.name ||
+                        it.source == MediaSource.BG_REMOVED.name ||
+                        it.source == MediaSource.SCAN_CREATED.name
                 }
                 SavedFilter.IMPORTED -> allItems.filter { it.source == MediaSource.IMPORTED.name }
                 SavedFilter.PHOTO -> allItems.filter { it.mediaType == MediaType.PHOTO.name }
@@ -210,7 +221,31 @@ data class StudioUiState(
     val qrTheme: QrTheme = QrTheme.CLASSIC,
     val qrIncludeCardFrame: Boolean = true,
     val isSavingQr: Boolean = false,
-    val lastQrResult: ToolProcessedResult? = null
+    val lastQrResult: ToolProcessedResult? = null,
+    // Sticker WA Ekspres
+    val stickerSourceUri: Uri? = null,
+    val stickerConfig: StickerConfig = StickerConfig(),
+    val isSavingSticker: Boolean = false,
+    val lastStickerResult: ToolProcessedResult? = null,
+    // Penghapus Background
+    val bgSourceUri: Uri? = null,
+    val bgEngine: BgRemoveEngine = BgRemoveEngine.AUTO_MLKIT,
+    val bgTolerance: Int = 42,
+    val bgFillPreset: BgFillPreset = BgFillPreset.TRANSPARENT,
+    val bgCutoutBitmap: Bitmap? = null,
+    val isRemovingBg: Boolean = false,
+    val isSavingBg: Boolean = false,
+    val bgError: String? = null,
+    val lastBgResult: ToolProcessedResult? = null,
+    // CamScanner
+    val scanPhotoUris: List<Uri> = emptyList(),
+    val scanFilter: ScanFilter = ScanFilter.MAGIC,
+    val scanRotationDeg: Int = 0,
+    val scanExportPdf: Boolean = true,
+    val isScanningProcessing: Boolean = false,
+    val scanProgress: Float = 0f,
+    val scanProgressText: String = "",
+    val lastScanResult: ScanSaveResult? = null
 )
 
 class MainViewModel(
@@ -817,6 +852,9 @@ class MainViewModel(
             MediaSource.WATERMARKED.name -> "Watermark"
             MediaSource.AUDIO_EXTRACTED.name -> "Audio M4A"
             MediaSource.QR_CREATED.name -> "QR Code"
+            MediaSource.STICKER_CREATED.name -> "Stiker WA"
+            MediaSource.BG_REMOVED.name -> "Hapus BG"
+            MediaSource.SCAN_CREATED.name -> "CamScanner"
             else -> "Diimpor"
         }
         val variant = if (source == MediaSource.WHATSAPP_BUSINESS_STATUS.name) {
@@ -1837,6 +1875,281 @@ class MainViewModel(
                 emitMessage(err.localizedMessage ?: "Gagal menyimpan QR Code.")
             }
         }
+    }
+
+    // ---- Sticker WA Ekspres ----
+
+    fun onStickerPhotoPicked(uri: Uri) {
+        _studioState.update { it.copy(stickerSourceUri = uri, lastStickerResult = null) }
+    }
+
+    fun clearStickerPhoto() {
+        _studioState.update { it.copy(stickerSourceUri = null, lastStickerResult = null) }
+    }
+
+    fun setStickerShape(shape: StickerShape) {
+        _studioState.update {
+            it.copy(stickerConfig = it.stickerConfig.copy(shape = shape), lastStickerResult = null)
+        }
+    }
+
+    fun setStickerWhiteBorder(enabled: Boolean) {
+        _studioState.update {
+            it.copy(stickerConfig = it.stickerConfig.copy(whiteBorder = enabled), lastStickerResult = null)
+        }
+    }
+
+    fun setStickerBorderWidth(px: Int) {
+        _studioState.update {
+            it.copy(stickerConfig = it.stickerConfig.copy(borderWidthPx = px.coerceIn(4, 24)), lastStickerResult = null)
+        }
+    }
+
+    fun setStickerTopText(text: String) {
+        _studioState.update {
+            it.copy(stickerConfig = it.stickerConfig.copy(topText = text), lastStickerResult = null)
+        }
+    }
+
+    fun setStickerBottomText(text: String) {
+        _studioState.update {
+            it.copy(stickerConfig = it.stickerConfig.copy(bottomText = text), lastStickerResult = null)
+        }
+    }
+
+    suspend fun renderStickerPreview(uri: Uri, config: StickerConfig): Bitmap? {
+        return repository.renderStickerPreview(uri, config).getOrNull()
+    }
+
+    fun saveSticker() {
+        val s = _studioState.value
+        val uri = s.stickerSourceUri ?: return
+        if (s.isSavingSticker) return
+        viewModelScope.launch {
+            _studioState.update { it.copy(isSavingSticker = true, lastStickerResult = null) }
+            repository.createSticker(uri, s.stickerConfig)
+                .onSuccess { res ->
+                    _studioState.update { it.copy(isSavingSticker = false, lastStickerResult = res) }
+                    val kb = (res.outputSizeBytes / 1024L).coerceAtLeast(1L)
+                    emitMessage("Stiker 512×512 WebP ($kb KB) berhasil disimpan!")
+                }
+                .onFailure { err ->
+                    _studioState.update { it.copy(isSavingSticker = false) }
+                    emitMessage(err.localizedMessage ?: "Gagal menyimpan stiker WebP.")
+                }
+        }
+    }
+
+    // ---- Penghapus Background ----
+
+    fun onBgPhotoPicked(uri: Uri) {
+        _studioState.update {
+            it.copy(
+                bgSourceUri = uri,
+                bgCutoutBitmap = null,
+                bgError = null,
+                lastBgResult = null
+            )
+        }
+        runBackgroundRemoval()
+    }
+
+    fun clearBgPhoto() {
+        _studioState.update {
+            it.copy(
+                bgSourceUri = null,
+                bgCutoutBitmap = null,
+                isRemovingBg = false,
+                bgError = null,
+                lastBgResult = null
+            )
+        }
+    }
+
+    fun setBgEngine(engine: BgRemoveEngine) {
+        _studioState.update { it.copy(bgEngine = engine, bgError = null, lastBgResult = null) }
+        if (_studioState.value.bgSourceUri != null) {
+            runBackgroundRemoval()
+        }
+    }
+
+    fun setBgTolerance(tolerance: Int) {
+        _studioState.update { it.copy(bgTolerance = tolerance.coerceIn(10, 95), lastBgResult = null) }
+    }
+
+    fun setBgFillPreset(preset: BgFillPreset) {
+        _studioState.update { it.copy(bgFillPreset = preset, lastBgResult = null) }
+    }
+
+    fun runBackgroundRemoval() {
+        val s = _studioState.value
+        val uri = s.bgSourceUri ?: return
+        if (s.isRemovingBg) return
+        viewModelScope.launch {
+            _studioState.update { it.copy(isRemovingBg = true, bgError = null, lastBgResult = null) }
+            repository.removeBackgroundBitmap(uri, s.bgEngine, s.bgTolerance)
+                .onSuccess { cutout ->
+                    _studioState.update {
+                        it.copy(isRemovingBg = false, bgCutoutBitmap = cutout, bgError = null)
+                    }
+                }
+                .onFailure { err ->
+                    _studioState.update {
+                        it.copy(
+                            isRemovingBg = false,
+                            bgCutoutBitmap = null,
+                            bgError = err.localizedMessage ?: "Gagal menghapus background."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun saveBgRemovedImage() {
+        val s = _studioState.value
+        val cutout = s.bgCutoutBitmap ?: return
+        if (s.isSavingBg) return
+        viewModelScope.launch {
+            _studioState.update { it.copy(isSavingBg = true, lastBgResult = null) }
+            repository.saveBackgroundCutout(cutout, s.bgFillPreset)
+                .onSuccess { res ->
+                    _studioState.update { it.copy(isSavingBg = false, lastBgResult = res) }
+                    emitMessage("Gambar PNG tanpa background disimpan ke Galeri!")
+                }
+                .onFailure { err ->
+                    _studioState.update { it.copy(isSavingBg = false) }
+                    emitMessage(err.localizedMessage ?: "Gagal menyimpan hasil hapus background.")
+                }
+        }
+    }
+
+    fun sendBgResultToSticker(result: ToolProcessedResult) {
+        _studioState.update {
+            it.copy(
+                activeTool = StudioTool.STICKER_MAKER,
+                stickerSourceUri = result.savedUri,
+                lastStickerResult = null
+            )
+        }
+        emitMessage("Foto dikirim ke Stiker WA Ekspres!")
+    }
+
+    // ---- CamScanner ----
+
+    fun onScanPhotosPicked(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _studioState.update {
+            it.copy(scanPhotoUris = uris, scanRotationDeg = 0, lastScanResult = null)
+        }
+    }
+
+    fun clearScanPhotos() {
+        _studioState.update {
+            it.copy(
+                scanPhotoUris = emptyList(),
+                scanRotationDeg = 0,
+                isScanningProcessing = false,
+                scanProgress = 0f,
+                scanProgressText = "",
+                lastScanResult = null
+            )
+        }
+    }
+
+    fun setScanFilter(filter: ScanFilter) {
+        _studioState.update { it.copy(scanFilter = filter, lastScanResult = null) }
+    }
+
+    fun rotateScan90() {
+        _studioState.update {
+            it.copy(scanRotationDeg = (it.scanRotationDeg + 90) % 360, lastScanResult = null)
+        }
+    }
+
+    fun setScanExportPdf(exportPdf: Boolean) {
+        _studioState.update { it.copy(scanExportPdf = exportPdf, lastScanResult = null) }
+    }
+
+    suspend fun renderScanPreview(uri: Uri, filter: ScanFilter, rotationDeg: Int): Bitmap? {
+        return repository.renderScanPreview(uri, filter, rotationDeg)
+    }
+
+    fun saveScannedPhotos() {
+        val s = _studioState.value
+        if (s.scanPhotoUris.isEmpty() || s.isScanningProcessing) return
+        viewModelScope.launch {
+            _studioState.update {
+                it.copy(
+                    isScanningProcessing = true,
+                    scanProgress = 0f,
+                    scanProgressText = "0/${s.scanPhotoUris.size} halaman…",
+                    lastScanResult = null
+                )
+            }
+            repository.saveScannedPhotos(
+                sourceUris = s.scanPhotoUris,
+                filter = s.scanFilter,
+                rotationDeg = s.scanRotationDeg,
+                exportPdf = s.scanExportPdf,
+                onProgress = { done, total ->
+                    _studioState.update { cur ->
+                        cur.copy(
+                            scanProgress = if (total > 0) done.toFloat() / total.toFloat() else 0f,
+                            scanProgressText = "$done/$total halaman selesai"
+                        )
+                    }
+                }
+            ).onSuccess { res ->
+                _studioState.update {
+                    it.copy(isScanningProcessing = false, scanProgress = 1f, scanProgressText = "", lastScanResult = res)
+                }
+                val pdfNote = if (res.pdfResult != null) " + PDF" else ""
+                emitMessage("${res.pages.size} halaman scan$pdfNote berhasil disimpan!")
+            }.onFailure { err ->
+                _studioState.update { it.copy(isScanningProcessing = false, scanProgress = 0f, scanProgressText = "") }
+                emitMessage(err.localizedMessage ?: "Gagal menyimpan hasil scan.")
+            }
+        }
+    }
+
+    fun onMlKitScanSuccess(pageUris: List<Uri>, pdfUri: Uri?) {
+        if (pageUris.isEmpty() && pdfUri == null) return
+        viewModelScope.launch {
+            _studioState.update {
+                it.copy(isScanningProcessing = true, scanProgress = 0.5f, scanProgressText = "Menyimpan hasil scan…")
+            }
+            repository.persistMlKitScan(pageUris, pdfUri)
+                .onSuccess { res ->
+                    _studioState.update {
+                        it.copy(isScanningProcessing = false, scanProgress = 1f, scanProgressText = "", lastScanResult = res)
+                    }
+                    val pdfNote = if (res.pdfResult != null) " + PDF" else ""
+                    emitMessage("${res.pages.size} halaman scan$pdfNote berhasil disimpan!")
+                }
+                .onFailure { err ->
+                    _studioState.update { it.copy(isScanningProcessing = false, scanProgress = 0f, scanProgressText = "") }
+                    emitMessage(err.localizedMessage ?: "Gagal menyimpan hasil scan.")
+                }
+        }
+    }
+
+    fun openScanPdf(pdf: ScanPdfResult) {
+        val opened = mediaStoreHelper.openMediaExternally(pdf.savedUri, "application/pdf", "Buka PDF")
+        if (!opened) {
+            emitMessage("Tidak ditemukan aplikasi pembaca PDF di perangkat.")
+        }
+    }
+
+    fun shareScanPdf(pdf: ScanPdfResult) {
+        runCatching {
+            mediaStoreHelper.shareMedia(pdf.savedUri, "application/pdf", "Bagikan PDF")
+        }.onFailure {
+            emitMessage("Tidak dapat membuka menu bagikan PDF.")
+        }
+    }
+
+    fun notifyMessage(message: String) {
+        emitMessage(message)
     }
 
     private fun emitMessage(message: String) {

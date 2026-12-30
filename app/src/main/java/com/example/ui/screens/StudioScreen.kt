@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,8 +22,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Shield
@@ -38,10 +43,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AudioExtractResult
+import com.example.data.model.BgFillPreset
+import com.example.data.model.BgRemoveEngine
 import com.example.data.model.QrTheme
 import com.example.data.model.QuoteAlign
 import com.example.data.model.QuoteFontSize
 import com.example.data.model.QuoteTheme
+import com.example.data.model.ScanFilter
+import com.example.data.model.ScanPdfResult
+import com.example.data.model.StickerConfig
+import com.example.data.model.StickerShape
 import com.example.data.model.StudioTool
 import com.example.data.model.ToolProcessedResult
 import com.example.data.model.WatermarkPosition
@@ -67,6 +78,36 @@ fun StudioScreen(
     onQrThemeChange: (QrTheme) -> Unit,
     onQrIncludeCardFrameChange: (Boolean) -> Unit,
     onSaveQr: () -> Unit,
+    // Sticker WA Ekspres
+    onPickStickerPhoto: () -> Unit,
+    onClearStickerPhoto: () -> Unit,
+    onStickerShapeChange: (StickerShape) -> Unit,
+    onStickerWhiteBorderChange: (Boolean) -> Unit,
+    onStickerBorderWidthChange: (Int) -> Unit,
+    onStickerTopTextChange: (String) -> Unit,
+    onStickerBottomTextChange: (String) -> Unit,
+    onRenderStickerPreview: suspend (Uri, StickerConfig) -> Bitmap?,
+    onSaveSticker: () -> Unit,
+    // Penghapus Background
+    onPickBgPhoto: () -> Unit,
+    onClearBgPhoto: () -> Unit,
+    onBgEngineChange: (BgRemoveEngine) -> Unit,
+    onBgToleranceChange: (Int) -> Unit,
+    onBgFillPresetChange: (BgFillPreset) -> Unit,
+    onRetryBgProcess: () -> Unit,
+    onSaveBg: () -> Unit,
+    onSendBgToSticker: (ToolProcessedResult) -> Unit,
+    // CamScanner
+    onLaunchCameraScan: () -> Unit,
+    onPickScanPhotos: () -> Unit,
+    onClearScanPhotos: () -> Unit,
+    onScanFilterChange: (ScanFilter) -> Unit,
+    onRotateScan90: () -> Unit,
+    onScanExportPdfChange: (Boolean) -> Unit,
+    onRenderScanPreview: suspend (Uri, ScanFilter, Int) -> Bitmap?,
+    onSaveScannedPhotos: () -> Unit,
+    onOpenScanPdf: (ScanPdfResult) -> Unit,
+    onShareScanPdf: (ScanPdfResult) -> Unit,
     // Quote Maker
     onQuoteTextChange: (String) -> Unit,
     onQuoteAuthorChange: (String) -> Unit,
@@ -161,7 +202,7 @@ fun StudioScreen(
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = "Direct WA • QR Code • Quote 9:16 • Watermark • Audio",
+                                    text = "Stiker WA • Hapus BG • CamScanner • QR • Quote • Audio",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                                 )
@@ -181,6 +222,9 @@ fun StudioScreen(
                         val selected = state.activeTool == tool
                         val icon = when (tool) {
                             StudioTool.DIRECT_CHAT -> Icons.Rounded.Chat
+                            StudioTool.STICKER_MAKER -> Icons.Rounded.EmojiEmotions
+                            StudioTool.BG_REMOVER -> Icons.Rounded.AutoFixHigh
+                            StudioTool.CAM_SCANNER -> Icons.Rounded.DocumentScanner
                             StudioTool.QR_CODE -> Icons.Rounded.QrCode2
                             StudioTool.QUOTE_MAKER -> Icons.Rounded.FormatQuote
                             StudioTool.WATERMARK -> Icons.Rounded.BrandingWatermark
@@ -224,6 +268,70 @@ fun StudioScreen(
                         onMessageChange = onDirectMessageChange,
                         onVariantChange = onDirectVariantChange,
                         onOpenChat = onOpenDirectChat
+                    )
+
+                    StudioTool.STICKER_MAKER -> StickerMakerPane(
+                        sourceUri = state.stickerSourceUri,
+                        config = state.stickerConfig,
+                        isSaving = state.isSavingSticker,
+                        lastResult = state.lastStickerResult,
+                        onPickPhoto = onPickStickerPhoto,
+                        onClearPhoto = onClearStickerPhoto,
+                        onShapeChange = onStickerShapeChange,
+                        onWhiteBorderChange = onStickerWhiteBorderChange,
+                        onBorderWidthChange = onStickerBorderWidthChange,
+                        onTopTextChange = onStickerTopTextChange,
+                        onBottomTextChange = onStickerBottomTextChange,
+                        onRenderPreview = onRenderStickerPreview,
+                        onSave = onSaveSticker,
+                        onViewResult = onViewResult,
+                        onShareResult = onShareResult,
+                        onRepostResult = onRepostResult
+                    )
+
+                    StudioTool.BG_REMOVER -> BgRemoverPane(
+                        sourceUri = state.bgSourceUri,
+                        engine = state.bgEngine,
+                        tolerance = state.bgTolerance,
+                        fillPreset = state.bgFillPreset,
+                        cutoutBitmap = state.bgCutoutBitmap,
+                        isProcessing = state.isRemovingBg,
+                        isSaving = state.isSavingBg,
+                        errorMessage = state.bgError,
+                        lastResult = state.lastBgResult,
+                        onPickPhoto = onPickBgPhoto,
+                        onClearPhoto = onClearBgPhoto,
+                        onEngineChange = onBgEngineChange,
+                        onToleranceChange = onBgToleranceChange,
+                        onFillPresetChange = onBgFillPresetChange,
+                        onRetryProcess = onRetryBgProcess,
+                        onSave = onSaveBg,
+                        onSendToSticker = onSendBgToSticker,
+                        onViewResult = onViewResult,
+                        onShareResult = onShareResult,
+                        onRepostResult = onRepostResult
+                    )
+
+                    StudioTool.CAM_SCANNER -> CamScannerPane(
+                        photoUris = state.scanPhotoUris,
+                        filter = state.scanFilter,
+                        rotationDeg = state.scanRotationDeg,
+                        exportPdf = state.scanExportPdf,
+                        isProcessing = state.isScanningProcessing,
+                        progress = state.scanProgress,
+                        progressText = state.scanProgressText,
+                        lastResult = state.lastScanResult,
+                        onLaunchCameraScan = onLaunchCameraScan,
+                        onPickPhotos = onPickScanPhotos,
+                        onClearPhotos = onClearScanPhotos,
+                        onFilterChange = onScanFilterChange,
+                        onRotate90 = onRotateScan90,
+                        onExportPdfChange = onScanExportPdfChange,
+                        onRenderPreview = onRenderScanPreview,
+                        onSaveScannedPhotos = onSaveScannedPhotos,
+                        onOpenPdf = onOpenScanPdf,
+                        onSharePdf = onShareScanPdf,
+                        onViewPage = onViewResult
                     )
 
                     StudioTool.QR_CODE -> QrCodeMakerPane(

@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.graphics.Bitmap
 import android.net.Uri
 import com.example.data.db.LinkHistoryEntity
 import com.example.data.db.SavedMediaEntity
@@ -9,6 +10,8 @@ import com.example.data.media.MediaStoreHelper
 import com.example.data.model.AnalyzedMedia
 import com.example.data.model.AudioExtractResult
 import com.example.data.model.BatchToolResult
+import com.example.data.model.BgFillPreset
+import com.example.data.model.BgRemoveEngine
 import com.example.data.model.MediaDetailInfo
 import com.example.data.model.MediaSource
 import com.example.data.model.MediaType
@@ -19,9 +22,13 @@ import com.example.data.model.QrTheme
 import com.example.data.model.QuoteAlign
 import com.example.data.model.QuoteFontSize
 import com.example.data.model.QuoteTheme
+import com.example.data.model.ScanFilter
+import com.example.data.model.ScanPdfResult
+import com.example.data.model.ScanSaveResult
 import com.example.data.model.SelectedToolMedia
 import com.example.data.model.SplitVideoResult
 import com.example.data.model.StatusItem
+import com.example.data.model.StickerConfig
 import com.example.data.model.ThemeMode
 import com.example.data.model.ToolMode
 import com.example.data.model.ToolProcessedResult
@@ -545,6 +552,164 @@ class StatusKuRepository(
                 outputFormatLabel = "QR Code",
                 mode = ToolMode.EDIT_SPLIT
             )
+        }
+    }
+
+    suspend fun renderStickerPreview(sourceUri: Uri, config: StickerConfig): Result<Bitmap> {
+        return mediaProcessor.renderStickerPreview(sourceUri, config)
+    }
+
+    suspend fun createSticker(sourceUri: Uri, config: StickerConfig): Result<ToolProcessedResult> {
+        val result = mediaProcessor.createSticker(sourceUri, config)
+        return result.map { saved ->
+            val entity = SavedMediaEntity(
+                savedUri = saved.savedUri.toString(),
+                originKey = "studio_sticker_${System.currentTimeMillis()}",
+                fileName = saved.fileName,
+                mimeType = "image/webp",
+                mediaType = MediaType.PHOTO.name,
+                source = MediaSource.STICKER_CREATED.name,
+                sizeBytes = saved.sizeBytes
+            )
+            val id = dao.insertSavedMedia(entity)
+            ToolProcessedResult(
+                savedRecordId = id,
+                savedUri = saved.savedUri,
+                fileName = saved.fileName,
+                mimeType = "image/webp",
+                mediaType = MediaType.PHOTO,
+                originalSizeBytes = saved.sizeBytes,
+                outputSizeBytes = saved.sizeBytes,
+                outputFormatLabel = "Stiker 512×512",
+                mode = ToolMode.EDIT_SPLIT
+            )
+        }
+    }
+
+    suspend fun removeBackgroundBitmap(
+        sourceUri: Uri,
+        engine: BgRemoveEngine,
+        tolerance: Int
+    ): Result<Bitmap> {
+        return mediaProcessor.removeBackgroundBitmap(sourceUri, engine, tolerance)
+    }
+
+    suspend fun saveBackgroundCutout(
+        cutout: Bitmap,
+        fillPreset: BgFillPreset
+    ): Result<ToolProcessedResult> {
+        val result = mediaProcessor.saveBackgroundCutout(cutout, fillPreset)
+        return result.map { saved ->
+            val entity = SavedMediaEntity(
+                savedUri = saved.savedUri.toString(),
+                originKey = "studio_bg_${System.currentTimeMillis()}",
+                fileName = saved.fileName,
+                mimeType = "image/png",
+                mediaType = MediaType.PHOTO.name,
+                source = MediaSource.BG_REMOVED.name,
+                sizeBytes = saved.sizeBytes
+            )
+            val id = dao.insertSavedMedia(entity)
+            ToolProcessedResult(
+                savedRecordId = id,
+                savedUri = saved.savedUri,
+                fileName = saved.fileName,
+                mimeType = "image/png",
+                mediaType = MediaType.PHOTO,
+                originalSizeBytes = saved.sizeBytes,
+                outputSizeBytes = saved.sizeBytes,
+                outputFormatLabel = "Hapus BG",
+                mode = ToolMode.EDIT_SPLIT
+            )
+        }
+    }
+
+    suspend fun renderScanPreview(sourceUri: Uri, filter: ScanFilter, rotationDeg: Int): Bitmap? {
+        return mediaProcessor.renderScanPreview(sourceUri, filter, rotationDeg)
+    }
+
+    suspend fun saveScannedPhotos(
+        sourceUris: List<Uri>,
+        filter: ScanFilter,
+        rotationDeg: Int,
+        exportPdf: Boolean,
+        onProgress: (done: Int, total: Int) -> Unit
+    ): Result<ScanSaveResult> {
+        val result = mediaProcessor.processScanPages(sourceUris, filter, rotationDeg, exportPdf, onProgress)
+        return result.map { (pages, pdf) ->
+            val savedItems = pages.mapIndexed { idx, saved ->
+                val entity = SavedMediaEntity(
+                    savedUri = saved.savedUri.toString(),
+                    originKey = "studio_scan_${System.currentTimeMillis()}_${idx + 1}",
+                    fileName = saved.fileName,
+                    mimeType = "image/jpeg",
+                    mediaType = MediaType.PHOTO.name,
+                    source = MediaSource.SCAN_CREATED.name,
+                    sizeBytes = saved.sizeBytes
+                )
+                val id = dao.insertSavedMedia(entity)
+                ToolProcessedResult(
+                    savedRecordId = id,
+                    savedUri = saved.savedUri,
+                    fileName = saved.fileName,
+                    mimeType = "image/jpeg",
+                    mediaType = MediaType.PHOTO,
+                    originalSizeBytes = saved.sizeBytes,
+                    outputSizeBytes = saved.sizeBytes,
+                    outputFormatLabel = "Scan Hal ${idx + 1}",
+                    mode = ToolMode.EDIT_SPLIT
+                )
+            }
+            val pdfResult = pdf?.let {
+                ScanPdfResult(
+                    savedUri = it.savedUri,
+                    fileName = it.fileName,
+                    pageCount = savedItems.size,
+                    sizeBytes = it.sizeBytes
+                )
+            }
+            ScanSaveResult(pages = savedItems, pdfResult = pdfResult)
+        }
+    }
+
+    suspend fun persistMlKitScan(
+        pageUris: List<Uri>,
+        pdfUri: Uri?
+    ): Result<ScanSaveResult> {
+        val result = mediaProcessor.persistMlKitScan(pageUris, pdfUri)
+        return result.map { (pages, pdf) ->
+            val savedItems = pages.mapIndexed { idx, saved ->
+                val entity = SavedMediaEntity(
+                    savedUri = saved.savedUri.toString(),
+                    originKey = "studio_mlscan_${System.currentTimeMillis()}_${idx + 1}",
+                    fileName = saved.fileName,
+                    mimeType = "image/jpeg",
+                    mediaType = MediaType.PHOTO.name,
+                    source = MediaSource.SCAN_CREATED.name,
+                    sizeBytes = saved.sizeBytes
+                )
+                val id = dao.insertSavedMedia(entity)
+                ToolProcessedResult(
+                    savedRecordId = id,
+                    savedUri = saved.savedUri,
+                    fileName = saved.fileName,
+                    mimeType = "image/jpeg",
+                    mediaType = MediaType.PHOTO,
+                    originalSizeBytes = saved.sizeBytes,
+                    outputSizeBytes = saved.sizeBytes,
+                    outputFormatLabel = "Scan Hal ${idx + 1}",
+                    mode = ToolMode.EDIT_SPLIT
+                )
+            }
+            val pdfResult = pdf?.let {
+                ScanPdfResult(
+                    savedUri = it.savedUri,
+                    fileName = it.fileName,
+                    pageCount = savedItems.size.coerceAtLeast(pageUris.size),
+                    sizeBytes = it.sizeBytes
+                )
+            }
+            ScanSaveResult(pages = savedItems, pdfResult = pdfResult)
         }
     }
 }

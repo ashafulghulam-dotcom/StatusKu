@@ -28,6 +28,8 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import com.example.data.model.BgFillPreset
+import com.example.data.model.BgRemoveEngine
 import com.example.data.model.MediaDetailInfo
 import com.example.data.model.MediaType
 import com.example.data.model.PhotoCropRatio
@@ -37,7 +39,9 @@ import com.example.data.model.QrTheme
 import com.example.data.model.QuoteAlign
 import com.example.data.model.QuoteFontSize
 import com.example.data.model.QuoteTheme
+import com.example.data.model.ScanFilter
 import com.example.data.model.SelectedToolMedia
+import com.example.data.model.StickerConfig
 import com.example.data.model.ToolMode
 import com.example.data.model.VideoFormat
 import com.example.data.model.VideoQualityPreset
@@ -636,6 +640,87 @@ class MediaProcessor(
             label = label,
             theme = theme,
             includeCardFrame = includeCardFrame
+        )
+    }
+
+    suspend fun createSticker(
+        sourceUri: Uri,
+        config: StickerConfig
+    ): Result<MediaStoreHelper.SaveResult> {
+        return StickerMakerEngine.createStickerToGallery(
+            context = context,
+            mediaStoreHelper = mediaStoreHelper,
+            sourceUri = sourceUri,
+            config = config
+        )
+    }
+
+    suspend fun renderStickerPreview(
+        sourceUri: Uri,
+        config: StickerConfig
+    ): Result<Bitmap> = runCatching {
+        StickerMakerEngine.renderStickerBitmap(context, sourceUri, config)
+    }
+
+    suspend fun removeBackgroundBitmap(
+        sourceUri: Uri,
+        engine: BgRemoveEngine,
+        tolerance: Int
+    ): Result<Bitmap> {
+        return BackgroundRemoverEngine.removeBackground(
+            context = context,
+            sourceUri = sourceUri,
+            engine = engine,
+            tolerance = tolerance
+        )
+    }
+
+    suspend fun saveBackgroundCutout(
+        cutout: Bitmap,
+        fillPreset: BgFillPreset
+    ): Result<MediaStoreHelper.SaveResult> {
+        return BackgroundRemoverEngine.saveCutoutToGallery(
+            mediaStoreHelper = mediaStoreHelper,
+            cutout = cutout,
+            fillPreset = fillPreset
+        )
+    }
+
+    suspend fun renderScanPreview(
+        sourceUri: Uri,
+        filter: ScanFilter,
+        rotationDeg: Int
+    ): Bitmap? {
+        return CamScannerEngine.renderPreviewBitmap(context, sourceUri, filter, rotationDeg)
+    }
+
+    suspend fun processScanPages(
+        sourceUris: List<Uri>,
+        filter: ScanFilter,
+        rotationDeg: Int,
+        exportPdf: Boolean,
+        onProgress: (done: Int, total: Int) -> Unit
+    ): Result<Pair<List<MediaStoreHelper.SaveResult>, MediaStoreHelper.SaveResult?>> = runCatching {
+        CamScannerEngine.processAndSavePages(
+            context = context,
+            mediaStoreHelper = mediaStoreHelper,
+            sourceUris = sourceUris,
+            filter = filter,
+            rotationDeg = rotationDeg,
+            exportPdf = exportPdf,
+            onProgress = onProgress
+        )
+    }
+
+    suspend fun persistMlKitScan(
+        pageUris: List<Uri>,
+        pdfUri: Uri?
+    ): Result<Pair<List<MediaStoreHelper.SaveResult>, MediaStoreHelper.SaveResult?>> = runCatching {
+        CamScannerEngine.persistMlKitScan(
+            context = context,
+            mediaStoreHelper = mediaStoreHelper,
+            pageUris = pageUris,
+            pdfUri = pdfUri
         )
     }
 }

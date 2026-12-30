@@ -234,6 +234,68 @@ class MediaStoreHelper(private val context: Context) {
         }
     }
 
+    suspend fun writePdfToDownloads(
+        inputStream: InputStream,
+        rawFileName: String
+    ): SaveResult = withContext(Dispatchers.IO) {
+        val safeName = sanitizeFileName(rawFileName).let {
+            if (it.endsWith(".pdf", ignoreCase = true)) it else "$it.pdf"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/StatusKu")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val itemUri = resolver.insert(collection, values)
+                ?: error("Gagal membuat file PDF di folder Unduhan.")
+            try {
+                var totalCopied = 0L
+                resolver.openOutputStream(itemUri)?.use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 2)
+                    var read = inputStream.read(buffer)
+                    while (read >= 0) {
+                        output.write(buffer, 0, read)
+                        totalCopied += read
+                        read = inputStream.read(buffer)
+                    }
+                    output.flush()
+                } ?: error("Gagal membuka penyimpanan PDF.")
+                resolver.update(itemUri, ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }, null, null)
+                SaveResult(savedUri = itemUri, fileName = safeName, sizeBytes = totalCopied)
+            } catch (e: Exception) {
+                runCatching { resolver.delete(itemUri, null, null) }
+                throw e
+            }
+        } else {
+            val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir
+            val targetDir = File(baseDir, "StatusKu").apply { mkdirs() }
+            val targetFile = uniqueFile(targetDir, safeName)
+            var totalCopied = 0L
+            FileOutputStream(targetFile).use { output ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE * 2)
+                var read = inputStream.read(buffer)
+                while (read >= 0) {
+                    output.write(buffer, 0, read)
+                    totalCopied += read
+                    read = inputStream.read(buffer)
+                }
+                output.flush()
+            }
+            val contentUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                targetFile
+            )
+            SaveResult(savedUri = contentUri, fileName = targetFile.name, sizeBytes = totalCopied)
+        }
+    }
+
     suspend fun deleteSavedFile(uriString: String): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val uri = Uri.parse(uriString)

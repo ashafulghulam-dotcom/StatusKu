@@ -43,6 +43,8 @@ googleid = "1.1.1"
 media3 = "1.6.1"
 exifinterface = "1.4.0"
 zxingCore = "3.5.3"
+mlkitDocumentScanner = "16.0.0"
+mlkitSubjectSegmentation = "16.0.0-beta1"
 
 
 [libraries]
@@ -106,6 +108,8 @@ androidx-credentials = { group = "androidx.credentials", name = "credentials", v
 androidx-credentials-play-services = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
+mlkit-document-scanner = { group = "com.google.android.gms", name = "play-services-mlkit-document-scanner", version.ref = "mlkitDocumentScanner" }
+mlkit-subject-segmentation = { group = "com.google.android.gms", name = "play-services-mlkit-subject-segmentation", version.ref = "mlkitSubjectSegmentation" }
 
 
 [plugins]
