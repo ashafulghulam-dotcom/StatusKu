@@ -89,6 +89,12 @@ import com.example.data.model.VideoTargetSize
 import com.example.ui.components.adaptiveFocusHighlight
 import com.example.ui.components.computeAdaptiveSpec
 import com.example.ui.components.rememberIsTelevision
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.example.ui.theme.HeroBadgeHighlight
+import com.example.ui.theme.HeroGradientEnd
+import com.example.ui.theme.HeroGradientMid
+import com.example.ui.theme.HeroGradientStart
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.viewmodel.ToolsUiState
 import java.util.Locale
@@ -302,60 +308,85 @@ fun ToolsScreen(
 private fun ToolsHeaderCard(mode: ToolMode) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+        shape = RoundedCornerShape(22.dp),
+        color = HeroGradientStart
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(44.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = when (mode) {
-                            ToolMode.COMPRESS -> Icons.Rounded.Compress
-                            ToolMode.CONVERT -> Icons.Rounded.Transform
-                            ToolMode.EDIT_SPLIT -> Icons.Rounded.ContentCut
-                        },
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(24.dp)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(HeroGradientStart, HeroGradientMid, HeroGradientEnd)
                     )
-                }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = when (mode) {
-                        ToolMode.COMPRESS -> "Kompres Foto & Video"
-                        ToolMode.CONVERT -> "Ubah Format Media"
-                        ToolMode.EDIT_SPLIT -> "Edit Foto & Potong 30 dtk"
-                    },
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
+                .padding(horizontal = 20.dp, vertical = 18.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = Color.White.copy(alpha = 0.16f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = HeroBadgeHighlight,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "100% Lokal • Tanpa Unggah",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White
+                        )
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = "100% lokal di perangkat • Tanpa unggah",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = when (mode) {
+                                ToolMode.COMPRESS -> Icons.Rounded.Compress
+                                ToolMode.CONVERT -> Icons.Rounded.Transform
+                                ToolMode.EDIT_SPLIT -> Icons.Rounded.ContentCut
+                            },
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = when (mode) {
+                                ToolMode.COMPRESS -> "Kompres Foto & Video"
+                                ToolMode.CONVERT -> "Ubah Format Media"
+                                ToolMode.EDIT_SPLIT -> "Edit Foto & Potong 30 dtk"
+                            },
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White
+                        )
+                        Text(
+                            text = when (mode) {
+                                ToolMode.COMPRESS -> "Kecilkan ukuran file tanpa mengorbankan kejernihan."
+                                ToolMode.CONVERT -> "Konversi JPG, PNG, WebP, MP4, MKV dengan cepat."
+                                ToolMode.EDIT_SPLIT -> "Potong rasio, putar, atau bagi video status 30 detik."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.88f),
+                            maxLines = 2
+                        )
+                    }
                 }
             }
         }

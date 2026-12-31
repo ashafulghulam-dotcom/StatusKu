@@ -68,6 +68,7 @@ import com.example.data.media.MediaStoreHelper
 import com.example.data.model.DownloadTaskState
 import com.example.data.model.MediaSortOption
 import com.example.data.model.MediaType
+import com.example.ui.theme.FavoriteGold
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MediaBadgeBackdrop
 import com.example.ui.theme.MediaScrimBottom
@@ -92,10 +93,10 @@ fun MediaGridCard(
     val borderColor = if (isSelected) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        MaterialTheme.colorScheme.outlineVariant
     }
 
-    val cardShape = RoundedCornerShape(18.dp)
+    val cardShape = RoundedCornerShape(16.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -113,8 +114,8 @@ fun MediaGridCard(
             )
             .testTag(testTag),
         shape = cardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        tonalElevation = 0.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (mediaType == MediaType.AUDIO) {
@@ -248,7 +249,7 @@ fun MediaGridCard(
                     Icon(
                         imageVector = Icons.Rounded.Star,
                         contentDescription = "Favorit",
-                        tint = Color(0xFFFBBF24),
+                        tint = FavoriteGold,
                         modifier = Modifier
                             .padding(5.dp)
                             .size(14.dp)
@@ -433,8 +434,8 @@ fun ActiveDownloadCard(
             .fillMaxWidth()
             .testTag("active_download_card"),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(

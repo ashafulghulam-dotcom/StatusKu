@@ -82,6 +82,10 @@ import com.example.ui.components.ActiveDownloadCard
 import com.example.ui.components.adaptiveFocusHighlight
 import com.example.ui.components.computeAdaptiveSpec
 import com.example.ui.components.rememberIsTelevision
+import com.example.ui.theme.HeroBadgeHighlight
+import com.example.ui.theme.HeroOverlayEnd
+import com.example.ui.theme.HeroOverlayMid
+import com.example.ui.theme.HeroOverlayStart
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.MediaBadgeBackdrop
 
@@ -282,9 +286,9 @@ private fun SocialHeroBanner(isLarge: Boolean) {
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color(0xD9022C22),
-                                Color(0x99064E3B),
-                                Color(0x33064E3B)
+                                HeroOverlayStart,
+                                HeroOverlayMid,
+                                HeroOverlayEnd
                             )
                         )
                     )
@@ -307,7 +311,7 @@ private fun SocialHeroBanner(isLarge: Boolean) {
                         Icon(
                             imageVector = Icons.Rounded.Shield,
                             contentDescription = null,
-                            tint = Color(0xFFA7F3D0),
+                            tint = HeroBadgeHighlight,
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
