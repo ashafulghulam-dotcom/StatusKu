@@ -328,11 +328,14 @@ class MainViewModel(
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private var savedKeysCache: Set<String> = emptySet()
+    private var analyzeJob: Job? = null
     private var downloadJob: Job? = null
     private var toolProcessJob: Job? = null
     private var batchProcessJob: Job? = null
     private var watermarkJob: Job? = null
     private var audioExtractJob: Job? = null
+    private var bgRemoveJob: Job? = null
+    private var scanJob: Job? = null
     private var estimateJob: Job? = null
 
     init {
@@ -573,8 +576,12 @@ class MainViewModel(
 
     fun onUrlInputChanged(value: String) {
         _urlInput.value = value
-        if (value.isBlank() && _socialResult.value !is SocialUiResult.Idle) {
-            _socialResult.value = SocialUiResult.Idle
+        if (value.isBlank()) {
+            analyzeJob?.cancel()
+            analyzeJob = null
+            if (_socialResult.value !is SocialUiResult.Idle) {
+                _socialResult.value = SocialUiResult.Idle
+            }
         }
     }
 
@@ -594,7 +601,8 @@ class MainViewModel(
             return
         }
         _urlInput.value = target
-        viewModelScope.launch {
+        analyzeJob?.cancel()
+        analyzeJob = viewModelScope.launch {
             _socialResult.value = SocialUiResult.Analyzing
             when (val res = repository.analyzeSocialUrl(target)) {
                 is SocialMediaExtractor.ExtractResult.Success -> {
@@ -1943,10 +1951,13 @@ class MainViewModel(
     // ---- Penghapus Background ----
 
     fun onBgPhotoPicked(uri: Uri) {
+        bgRemoveJob?.cancel()
+        bgRemoveJob = null
         _studioState.update {
             it.copy(
                 bgSourceUri = uri,
                 bgCutoutBitmap = null,
+                isRemovingBg = false,
                 bgError = null,
                 lastBgResult = null
             )
@@ -1955,6 +1966,8 @@ class MainViewModel(
     }
 
     fun clearBgPhoto() {
+        bgRemoveJob?.cancel()
+        bgRemoveJob = null
         _studioState.update {
             it.copy(
                 bgSourceUri = null,
@@ -1967,7 +1980,9 @@ class MainViewModel(
     }
 
     fun setBgEngine(engine: BgRemoveEngine) {
-        _studioState.update { it.copy(bgEngine = engine, bgError = null, lastBgResult = null) }
+        bgRemoveJob?.cancel()
+        bgRemoveJob = null
+        _studioState.update { it.copy(bgEngine = engine, isRemovingBg = false, bgError = null, lastBgResult = null) }
         if (_studioState.value.bgSourceUri != null) {
             runBackgroundRemoval()
         }
@@ -1984,24 +1999,28 @@ class MainViewModel(
     fun runBackgroundRemoval() {
         val s = _studioState.value
         val uri = s.bgSourceUri ?: return
-        if (s.isRemovingBg) return
-        viewModelScope.launch {
+        bgRemoveJob?.cancel()
+        bgRemoveJob = viewModelScope.launch {
             _studioState.update { it.copy(isRemovingBg = true, bgError = null, lastBgResult = null) }
-            repository.removeBackgroundBitmap(uri, s.bgEngine, s.bgTolerance)
-                .onSuccess { cutout ->
-                    _studioState.update {
-                        it.copy(isRemovingBg = false, bgCutoutBitmap = cutout, bgError = null)
+            try {
+                repository.removeBackgroundBitmap(uri, s.bgEngine, s.bgTolerance)
+                    .onSuccess { cutout ->
+                        _studioState.update {
+                            it.copy(isRemovingBg = false, bgCutoutBitmap = cutout, bgError = null)
+                        }
                     }
-                }
-                .onFailure { err ->
-                    _studioState.update {
-                        it.copy(
-                            isRemovingBg = false,
-                            bgCutoutBitmap = null,
-                            bgError = err.localizedMessage ?: "Gagal menghapus background."
-                        )
+                    .onFailure { err ->
+                        _studioState.update {
+                            it.copy(
+                                isRemovingBg = false,
+                                bgCutoutBitmap = null,
+                                bgError = err.localizedMessage ?: "Gagal menghapus background."
+                            )
+                        }
                     }
-                }
+            } catch (_: CancellationException) {
+                _studioState.update { it.copy(isRemovingBg = false) }
+            }
         }
     }
 
@@ -2038,12 +2057,16 @@ class MainViewModel(
 
     fun onScanPhotosPicked(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        scanJob?.cancel()
+        scanJob = null
         _studioState.update {
-            it.copy(scanPhotoUris = uris, scanRotationDeg = 0, lastScanResult = null)
+            it.copy(scanPhotoUris = uris, scanRotationDeg = 0, isScanningProcessing = false, lastScanResult = null)
         }
     }
 
     fun clearScanPhotos() {
+        scanJob?.cancel()
+        scanJob = null
         _studioState.update {
             it.copy(
                 scanPhotoUris = emptyList(),
@@ -2077,7 +2100,7 @@ class MainViewModel(
     fun saveScannedPhotos() {
         val s = _studioState.value
         if (s.scanPhotoUris.isEmpty() || s.isScanningProcessing) return
-        viewModelScope.launch {
+        scanJob = viewModelScope.launch {
             _studioState.update {
                 it.copy(
                     isScanningProcessing = true,
@@ -2086,50 +2109,61 @@ class MainViewModel(
                     lastScanResult = null
                 )
             }
-            repository.saveScannedPhotos(
-                sourceUris = s.scanPhotoUris,
-                filter = s.scanFilter,
-                rotationDeg = s.scanRotationDeg,
-                exportPdf = s.scanExportPdf,
-                onProgress = { done, total ->
-                    _studioState.update { cur ->
-                        cur.copy(
-                            scanProgress = if (total > 0) done.toFloat() / total.toFloat() else 0f,
-                            scanProgressText = "$done/$total halaman selesai"
-                        )
+            try {
+                repository.saveScannedPhotos(
+                    sourceUris = s.scanPhotoUris,
+                    filter = s.scanFilter,
+                    rotationDeg = s.scanRotationDeg,
+                    exportPdf = s.scanExportPdf,
+                    onProgress = { done, total ->
+                        _studioState.update { cur ->
+                            if (cur.isScanningProcessing) {
+                                cur.copy(
+                                    scanProgress = if (total > 0) done.toFloat() / total.toFloat() else 0f,
+                                    scanProgressText = "$done/$total halaman selesai"
+                                )
+                            } else cur
+                        }
                     }
+                ).onSuccess { res ->
+                    _studioState.update {
+                        it.copy(isScanningProcessing = false, scanProgress = 1f, scanProgressText = "", lastScanResult = res)
+                    }
+                    val pdfNote = if (res.pdfResult != null) " + PDF" else ""
+                    emitMessage("${res.pages.size} halaman scan$pdfNote berhasil disimpan!")
+                }.onFailure { err ->
+                    _studioState.update { it.copy(isScanningProcessing = false, scanProgress = 0f, scanProgressText = "") }
+                    emitMessage(err.localizedMessage ?: "Gagal menyimpan hasil scan.")
                 }
-            ).onSuccess { res ->
-                _studioState.update {
-                    it.copy(isScanningProcessing = false, scanProgress = 1f, scanProgressText = "", lastScanResult = res)
-                }
-                val pdfNote = if (res.pdfResult != null) " + PDF" else ""
-                emitMessage("${res.pages.size} halaman scan$pdfNote berhasil disimpan!")
-            }.onFailure { err ->
+            } catch (_: CancellationException) {
                 _studioState.update { it.copy(isScanningProcessing = false, scanProgress = 0f, scanProgressText = "") }
-                emitMessage(err.localizedMessage ?: "Gagal menyimpan hasil scan.")
             }
         }
     }
 
     fun onMlKitScanSuccess(pageUris: List<Uri>, pdfUri: Uri?) {
         if (pageUris.isEmpty() && pdfUri == null) return
-        viewModelScope.launch {
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
             _studioState.update {
                 it.copy(isScanningProcessing = true, scanProgress = 0.5f, scanProgressText = "Menyimpan hasil scan…")
             }
-            repository.persistMlKitScan(pageUris, pdfUri)
-                .onSuccess { res ->
-                    _studioState.update {
-                        it.copy(isScanningProcessing = false, scanProgress = 1f, scanProgressText = "", lastScanResult = res)
+            try {
+                repository.persistMlKitScan(pageUris, pdfUri)
+                    .onSuccess { res ->
+                        _studioState.update {
+                            it.copy(isScanningProcessing = false, scanProgress = 1f, scanProgressText = "", lastScanResult = res)
+                        }
+                        val pdfNote = if (res.pdfResult != null) " + PDF" else ""
+                        emitMessage("${res.pages.size} halaman scan$pdfNote berhasil disimpan!")
                     }
-                    val pdfNote = if (res.pdfResult != null) " + PDF" else ""
-                    emitMessage("${res.pages.size} halaman scan$pdfNote berhasil disimpan!")
-                }
-                .onFailure { err ->
-                    _studioState.update { it.copy(isScanningProcessing = false, scanProgress = 0f, scanProgressText = "") }
-                    emitMessage(err.localizedMessage ?: "Gagal menyimpan hasil scan.")
-                }
+                    .onFailure { err ->
+                        _studioState.update { it.copy(isScanningProcessing = false, scanProgress = 0f, scanProgressText = "") }
+                        emitMessage(err.localizedMessage ?: "Gagal menyimpan hasil scan.")
+                    }
+            } catch (_: CancellationException) {
+                _studioState.update { it.copy(isScanningProcessing = false, scanProgress = 0f, scanProgressText = "") }
+            }
         }
     }
 

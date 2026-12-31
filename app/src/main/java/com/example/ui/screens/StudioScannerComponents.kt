@@ -97,14 +97,18 @@ fun CamScannerPane(
     onViewPage: (ToolProcessedResult) -> Unit
 ) {
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isRendering by remember { mutableStateOf(false) }
 
     LaunchedEffect(photoUris.firstOrNull(), filter, rotationDeg) {
         val first = photoUris.firstOrNull()
-        previewBitmap = if (first != null) {
-            onRenderPreview(first, filter, rotationDeg)
-        } else {
-            null
+        if (first == null) {
+            previewBitmap = null
+            isRendering = false
+            return@LaunchedEffect
         }
+        isRendering = true
+        previewBitmap = onRenderPreview(first, filter, rotationDeg)
+        isRendering = false
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -191,16 +195,29 @@ fun CamScannerPane(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     val bmp = previewBitmap
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Pratinjau halaman dokumen pertama",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize().padding(8.dp)
-                        )
-                    } else {
-                        Box(contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
+                    when {
+                        bmp != null -> {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "Pratinjau halaman dokumen pertama",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize().padding(8.dp)
+                            )
+                        }
+                        isRendering -> {
+                            Box(contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        }
+                        else -> {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = "Gagal memuat pratinjau halaman.\nCoba pilih foto lain.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }

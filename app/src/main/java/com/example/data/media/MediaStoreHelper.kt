@@ -506,6 +506,7 @@ class MediaStoreHelper(private val context: Context) {
             val cleaned = raw.trim()
                 .replace(Regex("[^a-zA-Z0-9._-]"), "_")
                 .replace(Regex("_+"), "_")
+                .replace(Regex("_+\\."), ".")
                 .trim('_', '.')
             if (cleaned.isEmpty()) return generateFileName(MediaType.PHOTO, null)
             return if (cleaned.length > 80) {

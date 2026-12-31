@@ -111,13 +111,17 @@ fun StickerMakerPane(
     onRepostResult: (ToolProcessedResult) -> Unit
 ) {
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isRendering by remember { mutableStateOf(false) }
 
     LaunchedEffect(sourceUri, config) {
-        previewBitmap = if (sourceUri != null) {
-            onRenderPreview(sourceUri, config)
-        } else {
-            null
+        if (sourceUri == null) {
+            previewBitmap = null
+            isRendering = false
+            return@LaunchedEffect
         }
+        isRendering = true
+        previewBitmap = onRenderPreview(sourceUri, config)
+        isRendering = false
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -191,15 +195,29 @@ fun StickerMakerPane(
             ) {
                 CheckerboardBackdrop(modifier = Modifier.fillMaxSize())
                 val bmp = previewBitmap
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = "Pratinjau stiker WhatsApp 512×512",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                when {
+                    bmp != null -> {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Pratinjau stiker WhatsApp 512×512",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    isRendering -> {
+                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    }
+                    else -> {
+                        Text(
+                            text = "Gagal memuat pratinjau foto.\nCoba pilih foto lain.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(16.dp)
+                        )
+                    }
                 }
             }
         }
